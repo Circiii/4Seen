@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { AuditEntry, CamState, Graph, Incident, Kpi, Mode, Risk, Scenario, Team } from "./types"
+import type { AuditEntry, CamState, Graph, Incident, Kpi, Mode, Risk, Scenario, Team, ZoneCoverage } from "./types"
 
 interface State {
   ready: boolean
@@ -14,6 +14,10 @@ interface State {
   clock: string
   scenario: Scenario | null
   audit: AuditEntry[]
+  /** acoperirea zonelor cu camere live (în Live, zonele fără cameră n-au date) */
+  coverage: Record<string, ZoneCoverage>
+  /** prognoza există doar în Demo (are nevoie de vreme, program și vânzări) */
+  forecastAvailable: boolean
   lan: string
   port: number
   httpsPort: number | null
@@ -49,6 +53,8 @@ export const useStore = create<State>((set) => ({
   clock: "--:--",
   scenario: null,
   audit: [],
+  coverage: {},
+  forecastAvailable: true,
   lan: "",
   port: 0,
   httpsPort: null,
@@ -73,10 +79,11 @@ export const post = (url: string, body?: unknown) =>
   fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })
 
 type Msg =
-  | { t: "state"; clock: string; scenario: Scenario; teams: Record<string, Team>; cams: Record<string, CamState>; kpi: Kpi; mode?: Mode }
+  | { t: "state"; clock: string; scenario: Scenario; teams: Record<string, Team>; cams: Record<string, CamState>; kpi: Kpi; mode?: Mode; coverage?: Record<string, ZoneCoverage>; forecast_available?: boolean }
   | ({ t: "risk" } & Risk)
   | { t: "incident"; i: Incident }
   | { t: "audit"; e: AuditEntry }
+  | { t: "incidents"; mode: Mode; list: Incident[] }
 
 function onMsg(d: Msg) {
   if (d.t === "state") {
@@ -88,6 +95,9 @@ function onMsg(d: Msg) {
       cams,
       camIds: Object.keys(cams),
       kpi: d.kpi,
+      coverage: d.coverage ?? {},
+      forecastAvailable: d.forecast_available ?? true,
+      ...(d.forecast_available === false && s.view === "next" ? { view: "now" as const, fcStep: 0 } : {}),
       ...(d.mode && d.mode !== s.mode ? { mode: d.mode, camFocus: null } : {}),
       ...(s.camFocus && !cams[s.camFocus] ? { camFocus: null } : {}),
     }))
@@ -97,12 +107,19 @@ function onMsg(d: Msg) {
     useStore.setState({ risk })
   } else if (d.t === "incident") {
     useStore.setState((s) => {
+      // un incident din celălalt mod (rămas pe drum la comutare) nu intră în listă
+      if (d.i.mode && d.i.mode !== s.mode) return {}
       const isNew = !s.incidents[d.i.id]
       return {
         incidents: { ...s.incidents, [d.i.id]: d.i },
         ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0, view: "now" as const, camFocus: null } : {}),
       }
     })
+  } else if (d.t === "incidents") {
+    // după schimbarea modului sau reset, serverul trimite lista completă a modului curent
+    const incidents: Record<string, Incident> = {}
+    for (const i of d.list) incidents[i.id] = i
+    useStore.setState((s) => ({ incidents, focus: s.focus && incidents[s.focus] ? s.focus : null }))
   } else if (d.t === "audit") {
     // resetul demo-ului golește incidentele pe toate ecranele (și pe telefoane)
     const wipe = d.e.msg === "Reset demo"
@@ -143,6 +160,8 @@ export async function boot() {
         port: d.port,
         httpsPort: d.https_port ?? null,
         mode: d.mode ?? "demo",
+        coverage: d.coverage ?? {},
+        forecastAvailable: d.forecast_available ?? d.risk?.forecast_available ?? true,
       })
       break
     } catch {

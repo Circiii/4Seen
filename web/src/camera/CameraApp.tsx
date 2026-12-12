@@ -29,6 +29,8 @@ function camId() {
 export function CameraApp() {
   const params = new URLSearchParams(location.search)
   const [zone, setZone] = useState(params.get("zone") || "main")
+  // cât teren cuprinde cadrul (m²), ales în centrul de comandă: din asta se calculează densitatea
+  const area = params.get("area") || ""
   const [zones, setZones] = useState<Record<string, string>>({})
   const [phase, setPhase] = useState<Phase>("start")
   const [error, setError] = useState("")
@@ -102,7 +104,7 @@ export function CameraApp() {
 
     const open = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws"
-      ws = new WebSocket(`${proto}://${location.host}/ws/cam/${id}?zone=${encodeURIComponent(zone)}&label=Telefon`)
+      ws = new WebSocket(`${proto}://${location.host}/ws/cam/${id}?zone=${encodeURIComponent(zone)}&label=Telefon${area ? `&area=${encodeURIComponent(area)}` : ""}`)
       ws.binaryType = "arraybuffer"
       ws.onopen = () => setConnected(true)
       ws.onmessage = (m) => {
@@ -237,7 +239,7 @@ export function CameraApp() {
         <>
           {/* orizontal: etichete mici în colțuri, ca imaginea să rămână cât mai mare */}
           <div className="absolute top-[max(10px,env(safe-area-inset-top))] left-[max(12px,env(safe-area-inset-left))] flex items-center gap-2 rounded-[8px] bg-black/70 px-3 py-1.5 text-[13px]">
-            <span className={`size-2 rounded-full ${connected ? "bg-crit" : "animate-pulse bg-warn"}`} />
+            <span className={`size-2 rounded-[2px] ${connected ? "bg-crit" : "bg-warn"}`} />
             <span className="font-semibold">{connected ? "Live" : "Se conectează…"}</span>
             <span className="text-ink-2">
               {id.toUpperCase()} · {zoneName}

@@ -33,7 +33,8 @@ Cele două componente opționale pot lipsi din demo. Restul sistemului nu depind
 
 ### Ce e simulat (o spunem deschis)
 
-- Harta e o schemă orientativă a amplasamentului, nu harta oficială BP.
+- Harta e o amplasare orientativă a festivalului peste imaginea din satelit a plajei din Costinești, nu harta oficială BP. Imaginea din satelit e mai veche decât festivalul.
+- Pozițiile echipelor pe hartă sunt simulate și în Live.
 - Densitatea zonelor fără cameră vine din scenariul serii: ziua 3, caniculă, headliner la 23:00.
 - Camerele din demo sunt clipuri reale de festival (Pexels / Mixkit), redate în buclă ca fluxuri live.
 - Modelul de risc e antrenat pe 46.400 de rânduri sintetice (40 de zile simulate × 10 zone × la 5 minute).
@@ -100,19 +101,51 @@ Ce nu e în repo:
 
 ## Mod Live: camera voastră
 
-Comutatorul „Demo / Live” din bara de sus. În Live, clipurile demo se opresc și rămân doar camerele adăugate de voi; incidentele de test și viteza ceasului dispar. Totul se analizează pe loc: oameni în cadru, densitate, turbulență, sensul de mers, căderi, contra-flux, conflicte.
+Comutatorul „Demo / Live” din bara de sus, sau `app.py --live` ca serverul să pornească direct în Live. În Live, clipurile demo se opresc și rămân doar camerele adăugate de voi. Totul se analizează pe loc: oameni în cadru, densitate, turbulență, sensul de mers, căderi, contra-flux, conflicte.
+
+În Live nu se afișează nimic simulat:
+
+- Densitatea și riscul unei zone vin doar de la camerele care o filmează acum. O zonă fără cameră apare „fără date” (`covered: false`, densitate `null`).
+- Riscul în Live e o regulă pe ce măsoară camera: densitate (praguri Fruin: 2 / 3,5 / 5 pers./m²), turbulență, alerte din ultimele 15 minute. Modelul ML și prognoza pe o oră nu rulează în Live, pentru că au nevoie de vreme, program și vânzări, pe care nu le avem. Recomandările de pre-poziționare lipsesc din același motiv.
+- Nu se pot crea incidente de test. Incidentele demo deschise se închid („anulat”) la trecerea în Live, iar echipele lor se eliberează.
+- Ceasul e ora reală, nu ora scenariului.
+- Echipele rămân, dar poziția lor pe hartă e animată pe ruta calculată (nu au GPS). Rutele prin zone fără cameră folosesc densitatea tipică a tipului de zonă, o presupunere fixă din plan.
+
+Surse:
 
 - **Telefonul ca cameră** (întârziere mică, doar Wi-Fi local): „Adaugă cameră” → „Telefon” → scanați codul QR. Pagina e pe HTTPS (portul serverului + 1, certificat generat local în `.certs/`), pentru că browserul dă acces la cameră doar pe HTTPS. La primul acces telefonul arată un avertisment de certificat: „Continuă”. Apoi „Pornește camera”.
 - **Camera laptopului**: „Adaugă cameră” → „Laptop” (sau iPhone conectat ca webcam).
 - **Link**: live de pe YouTube, cameră IP `rtsp://…` sau o aplicație de cameră IP pe telefon.
 - Maximum 4 camere pe hartă. Apăsați pe o cameră ca să vedeți datele ei în panoul din dreapta; de acolo o și scoateți.
 
+Calibrare (opțional, `POST /api/cams` la adăugare sau `PATCH /api/cams/{id}` oricând):
+
+- `view_area_m2`: câți metri pătrați de teren cuprinde cadrul. Din el se calculează densitatea. Implicit 60 m² (telefon ținut spre mulțime); 25 m² aproape, 150 m² de sus.
+- `pos: [x, y]` (metri pe hartă), `heading` (grade, 0 = est, în sensul acelor de ceasornic), `fov` (grade, implicit 65). Cu poziția setată, locul incidentului pe hartă se calculează din punctul din cadru. Fără ea, camera stă pe stâlpul zonei și incidentul apare în zona ei.
+- Telefonul trimite aceleași valori în URL (`/ws/cam/{id}?zone=…&area=60`). La reconectare nu suprascrie ce a schimbat operatorul.
+- Contra-fluxul e oprit implicit pe camerele live: pe imagini reale, cu oameni în ambele sensuri, dă multe alarme false. Se pornește cu `direction`.
+
+Calitatea alertelor pe imagini reale:
+
+- Primele 2,5 s după conectare (sau după revenirea semnalului): fără alerte.
+- Același tip de alertă din aceeași cameră: cel mult o dată la 30 s. Repetările se adună în incidentul deschis (`hits`).
+- Cădere: persoana trebuie să stea la sol cel puțin 3 s (`--down`, se aplică și camerelor live).
+- Fiecare incident are un scor `confidence` între 0 și 1. E un scor euristic (detector × postură × cât de bine se văd articulațiile), nu o probabilitate calibrată.
+
+Omul decide, iar jurnalul păstrează tot:
+
+- Pe un incident: confirmare (`/confirm`), fals pozitiv cu motiv (`/dismiss`, rămâne în istoric cu starea „fals pozitiv”, echipa se eliberează), închidere (`/resolve`), altă echipă (`/reassign`).
+- Jurnalul evenimentului se completează doar prin adăugare, ca un jurnal SGSA: fiecare alertă, alocare, confirmare, refuz, decizie a operatorului, cameră adăugată, calibrată, ștearsă, semnal pierdut sau revenit și schimbare de mod, cu oră, cine și ce. Se descarcă din `/api/log.csv`; cu `--jurnal fisier.jsonl` se scrie și pe disc.
+
+Robustețe: un telefon care nu mai trimite cadre valide 3 s devine „fără semnal” (cu intrare în jurnal) și revine singur când reîncepe să trimită. Cadrele stricate sau prea mari se ignoră și se numără (`bad_frames`).
+
 ## Interfața
 
-Aplicația din `web/` e scrisă în React + TypeScript + Tailwind + shadcn/ui, construită cu Vite.
+Aplicația din `web/` e scrisă în React + TypeScript + Tailwind + shadcn/ui, construită cu Vite. Harta folosește MapLibre GL (react-map-gl), cu imagini din satelit Esri; iconițele sunt Phosphor, cifrele animate NumberFlow, animațiile Motion.
 
 - Bara de sus: „Demo / Live”, „Acum / Următoarea oră”, „Incident de test” (în Demo), „Adaugă cameră” (în Live), „Telefon” (codul QR pentru telefonul lui M1), „Jurnal”.
-- Harta: fiecare cameră stă în colțul cel mai apropiat de locul ei, legată cu o linie. Panoul din dreapta arată, pe rând: incidentul activ și echipele, datele unei camere sau prognoza.
+- Harta: zonele colorate după risc, densitatea mulțimii, echipele, traseele și camerele cu unghiul de vedere. Imaginea unei camere apare doar la cerere: hover pe cameră, tabul „Camere” sau cardul incidentului. În Live, zonele fără cameră apar „fără date”.
+- Panoul din dreapta are trei taburi, „Incidente”, „Camere” și „Echipe”. Cardul incidentului are clipul, echipa trimisă, traseul și butoanele „Confirmă alerta”, „Fals pozitiv”, „Realocă”, „Închide rezolvat”. Prognoza se deschide din „Următoarea oră”.
 - Build-ul e în `static/app/` și este inclus în repo. FastAPI îl servește la `/`, `/echipa/{id}` și `/camera`. Laptopul de demo nu are nevoie de Node.
 - Rebuild după orice schimbare în `web/`:
 

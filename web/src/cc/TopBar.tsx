@@ -1,37 +1,37 @@
+import NumberFlow from "@number-flow/react"
 import {
-  ChevronDown,
-  RotateCcw,
-  ScrollText,
-  Smartphone,
-  TriangleAlert,
-} from "lucide-react"
+  ArrowCounterClockwiseIcon,
+  CaretDownIcon,
+  DeviceMobileIcon,
+  FlaskIcon,
+  NotebookIcon,
+  UsersThreeIcon,
+  VideoCameraIcon,
+  WarningIcon,
+} from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { post, useStore } from "@/lib/store"
-import { TYPE_LABEL, TYPE_TONE } from "@/lib/format"
-import type { IncType } from "@/lib/types"
-import { AuditSheet } from "./AuditSheet"
+import { Segmented } from "@/components/segmented"
 import { Wordmark } from "@/components/wordmark"
 import { Digits } from "@/components/digits"
+import { post, useStore } from "@/lib/store"
+import { TYPE_LABEL, TYPE_TONE } from "@/lib/format"
+import { CLOSED, type IncType, type Mode } from "@/lib/types"
+import { cn } from "@/lib/utils"
+import { JournalSheet } from "./panel/Journal"
 import { AddCamera } from "./AddCamera"
 
 const SIMS: [IncType, string][] = [
@@ -43,176 +43,234 @@ const SIMS: [IncType, string][] = [
   ["CONTRA-FLUX", "entr"],
 ]
 
+
 export function TopBar() {
-  const clock = useStore((s) => s.clock)
-  const scenario = useStore((s) => s.scenario)
-  const online = useStore((s) => s.online)
-  const zones = useStore((s) => s.graph!.zones)
-  const reset = useStore((s) => s.reset)
-  const view = useStore((s) => s.view)
-  const setView = useStore((s) => s.setView)
   const mode = useStore((s) => s.mode)
   const setMode = useStore((s) => s.setMode)
+  const view = useStore((s) => s.view)
+  const setView = useStore((s) => s.setView)
+  const forecast = useStore((s) => s.forecastAvailable)
   const live = mode === "live"
 
-  const temp = scenario
-    ? Math.round(scenario.day.tmax - (0.9 * scenario.t_min) / 60)
-    : null
-  const speed = String(scenario?.speed ?? 1)
-
   return (
-    <header className="flex items-center gap-5 border-b border-edge bg-bp-bg px-4">
-      <div className="flex items-center gap-3">
-        <Wordmark className="h-[22px]" />
-        <span className="text-[13px] text-ink-2">
-          Beach, Please! <span className="text-ink-3">Costinești</span>
-        </span>
+    <header className="relative z-20 flex items-center gap-4 border-b border-edge bg-bp-bg/95 px-4 backdrop-blur-sm">
+      <div className="flex shrink-0 items-center gap-3 pr-1">
+        <Wordmark className="h-[20px]" />
+        <div className="flex flex-col leading-[1.15] max-[1360px]:hidden">
+          <span className="text-[12px] font-semibold text-ink">Beach, Please!</span>
+          <span className="text-[11px] whitespace-nowrap text-ink-3">Costinești · centru de comandă</span>
+        </div>
       </div>
 
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        spacing={0}
-        value={mode}
-        onValueChange={(v) => v && v !== mode && setMode(v as "demo" | "live")}
-        aria-label="Mod"
-      >
-        <ToggleGroupItem
-          value="demo"
-          className="h-8 px-3 text-[13px] data-[state=on]:bg-ink data-[state=on]:text-black"
-        >
-          Demo
-        </ToggleGroupItem>
-        <ToggleGroupItem
-          value="live"
-          className="h-8 gap-1.5 px-3 text-[13px] data-[state=on]:bg-crit data-[state=on]:text-black"
-        >
-          <span
-            className={`size-1.5 rounded-full ${live ? "bg-black" : "bg-crit"}`}
-          />
-          Live
-        </ToggleGroupItem>
-      </ToggleGroup>
+      <span className="h-6 w-px bg-edge" aria-hidden />
+      <Clock />
+      <span className="h-6 w-px bg-edge" aria-hidden />
+      <Status />
 
-      <span className="h-5 w-px bg-edge" />
-
-      <div className="flex items-center gap-4">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-baseline gap-2">
-              <span
-                className={`size-1.5 -translate-y-1 rounded-full ${online ? "bg-go" : "animate-pulse bg-warn"}`}
-              />
-              <span className="font-display text-[28px] leading-none">
-                <Digits s={clock} />
-              </span>
-              {temp != null && (
-                <span className="tnum text-[13px] text-ink-3">{temp}°C</span>
-              )}
-            </div>
-          </TooltipTrigger>
-          <TooltipContent>
-            {online
-              ? "Ora festivalului. Conectat la server."
-              : "Reconectare la server…"}
-          </TooltipContent>
-        </Tooltip>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          spacing={0}
+      <div className="ml-auto flex items-center gap-2">
+        {forecast && (
+        <Segmented
+          label="Ce arată harta"
           value={view}
-          onValueChange={(v) => v && setView(v as "now" | "next")}
-          aria-label="Ce arată harta"
-        >
-          <ToggleGroupItem
-            value="now"
-            className="h-8 px-3 text-[13px] data-[state=on]:bg-ink data-[state=on]:text-black"
-          >
-            Acum
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="next"
-            className="h-8 gap-1.5 px-3 text-[13px] data-[state=on]:bg-next data-[state=on]:text-black"
-          >
-            Următoarea oră
-          </ToggleGroupItem>
-        </ToggleGroup>
-        {!live && (
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            spacing={0}
-            value={speed}
-            onValueChange={(v) =>
-              v && post("/api/scenario", { speed: Number(v) })
-            }
-            aria-label="Viteza ceasului"
-          >
-            {["1", "20", "60"].map((v) => (
-              <ToggleGroupItem
-                key={v}
-                value={v}
-                className="h-7 px-2.5 font-mono text-xs data-[state=on]:bg-ink data-[state=on]:text-black"
-              >
-                {v}×
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          onChange={setView}
+          options={[
+            { value: "now", label: "Acum" },
+            { value: "next", label: "Următoarea oră", tone: "next" },
+          ]}
+        />
         )}
-      </div>
+        <Segmented<Mode>
+          label="Sursa camerelor"
+          value={mode}
+          onChange={(m) => {
+            setMode(m)
+            toast(m === "live" ? "Mod Live: doar camerele voastre" : "Mod Demo: filmări de festival și incidente de test")
+          }}
+          options={[
+            { value: "demo", label: "Demo" },
+            {
+              value: "live",
+              tone: "crit",
+              label: (
+                <>
+                  <span className={cn("size-1.5 rounded-[2px]", live ? "bg-white" : "bg-crit")} />
+                  Live
+                </>
+              ),
+            },
+          ]}
+        />
 
-      <div className="ml-auto flex items-center gap-1.5">
-        {live ? (
-          <AddCamera />
-        ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="gap-2">
-                <TriangleAlert />
-                Incident de test
-                <ChevronDown className="opacity-60" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuGroup>
-                {SIMS.map(([t, z]) => (
-                  <DropdownMenuItem
-                    key={t + z}
-                    onSelect={() => post("/api/simulate", { type: t, zone: z })}
-                  >
-                    <span
-                      className={`size-2 rounded-full ${TYPE_TONE[t] === "crit" ? "bg-crit" : "bg-warn"}`}
-                    />
-                    {TYPE_LABEL[t]}
-                    <span className="ml-auto text-ink-3">{zones[z]?.name}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={async () => {
-                  await post("/api/reset")
-                  reset()
-                  toast("Demo resetat. Ora 22:15, echipele la bază.")
-                }}
-              >
-                <RotateCcw />
-                Resetează demo
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        <span className="mx-1 h-6 w-px bg-edge" aria-hidden />
+
+        {live ? <AddCamera /> : <DemoMenu />}
         <PhoneButton />
-        <AuditSheet>
-          <Button variant="ghost" className="gap-2">
-            <ScrollText />
-            Jurnal
+        <JournalSheet>
+          <Button variant="ghost" size="icon" aria-label="Jurnalul de evenimente" className="text-ink-2 hover:text-ink">
+            <NotebookIcon weight="bold" className="size-[18px]" />
           </Button>
-        </AuditSheet>
+        </JournalSheet>
       </div>
     </header>
+  )
+}
+
+function Clock() {
+  const clock = useStore((s) => s.clock)
+  const online = useStore((s) => s.online)
+  const scenario = useStore((s) => s.scenario)
+  const temp = scenario ? Math.round(scenario.day.tmax - (0.9 * scenario.t_min) / 60) : null
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
+          <span className="relative flex size-2">
+            <span className={cn("relative size-2 rounded-[2px]", online ? "bg-go" : "bg-warn")} />
+          </span>
+          <span className="font-display text-[26px] leading-none tracking-[0.01em]">
+            <Digits s={clock} />
+          </span>
+          {temp != null && <span className="tnum text-[12px] font-medium text-ink-3">{temp}°C</span>}
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>{online ? "Ora festivalului. Conectat la server." : "Reconectare la server…"}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** rezumatul care se citește dintr-o privire: camere, incidente deschise, echipe libere */
+function Status() {
+  const cams = useStore((s) => s.cams)
+  const camIds = useStore((s) => s.camIds)
+  const incidents = useStore((s) => s.incidents)
+  const teams = useStore((s) => s.teams)
+  const camsLive = camIds.filter((id) => cams[id]?.status === "live").length
+  const open = Object.values(incidents).filter((i) => !CLOSED.has(i.status)).length
+  const all = Object.values(teams)
+  const free = all.filter((t) => t.status === "liber").length
+
+  return (
+    <dl className="flex items-center gap-5 max-[1360px]:gap-4">
+      <Stat
+        icon={<VideoCameraIcon weight="bold" />}
+        label={camIds.length === 1 ? "cameră" : "camere"}
+        value={camsLive}
+        total={camIds.length}
+        tip={`${camsLive} din ${camIds.length} camere transmit imagine.`}
+        tone={camIds.length && camsLive < camIds.length ? "warn" : undefined}
+      />
+      <Stat
+        icon={<WarningIcon weight={open ? "fill" : "bold"} />}
+        label={open === 1 ? "incident deschis" : "incidente deschise"}
+        value={open}
+        tip={open ? "Incidente care așteaptă echipă sau rezolvare." : "Nicio alertă deschisă."}
+        tone={open ? "crit" : undefined}
+      />
+      <Stat
+        icon={<UsersThreeIcon weight="bold" />}
+        label="echipe libere"
+        value={free}
+        total={all.length}
+        tip={`${all.length - free} echipe în misiune.`}
+        tone={free === 0 ? "warn" : undefined}
+      />
+    </dl>
+  )
+}
+
+function Stat({
+  icon,
+  label,
+  value,
+  total,
+  tip,
+  tone,
+}: {
+  icon: React.ReactNode
+  label: string
+  value: number
+  total?: number
+  tip: string
+  tone?: "crit" | "warn"
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+          <span
+            className={cn(
+              "grid size-7 place-items-center rounded-[7px] border text-[15px] transition-colors duration-300",
+              tone === "crit"
+                ? "border-crit/40 bg-crit/15 text-crit"
+                : tone === "warn"
+                  ? "border-warn/30 bg-warn/10 text-warn"
+                  : "border-edge bg-s1 text-ink-2",
+            )}
+          >
+            {icon}
+          </span>
+          <div className="flex flex-col leading-none">
+            <dd className={cn("tnum text-[15px] font-semibold", tone === "crit" ? "text-crit" : "text-ink")}>
+              <NumberFlow value={value} />
+              {total != null && <span className="text-[12px] font-semibold text-ink-3">/{total}</span>}
+            </dd>
+            <dt className="mt-1 text-[10.5px] font-medium text-ink-3">{label}</dt>
+          </div>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** uneltele de demo într-un singur meniu: incidente de test, viteza ceasului, resetare */
+function DemoMenu() {
+  const zones = useStore((s) => s.graph!.zones)
+  const scenario = useStore((s) => s.scenario)
+  const reset = useStore((s) => s.reset)
+  const speed = String(scenario?.speed ?? 1)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="h-8 gap-2 rounded-[8px] border-edge-2 bg-s1 px-3 text-[12.5px] font-semibold">
+          <FlaskIcon weight="bold" className="size-4 text-warn" />
+          Incident de test
+          <CaretDownIcon weight="bold" className="size-3 opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel className="text-[11px] font-semibold text-ink-3">Declanșează pe camera zonei</DropdownMenuLabel>
+        <DropdownMenuGroup>
+          {SIMS.map(([t, z]) => (
+            <DropdownMenuItem key={t + z} onSelect={() => post("/api/simulate", { type: t, zone: z })}>
+              <span className={cn("size-2 rounded-[2px]", TYPE_TONE[t] === "crit" ? "bg-crit" : "bg-warn")} />
+              {TYPE_LABEL[t]}
+              <span className="ml-auto text-ink-3">{zones[z]?.name}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-[11px] font-semibold text-ink-3">Viteza ceasului</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={speed} onValueChange={(v) => post("/api/scenario", { speed: Number(v) })}>
+          {["1", "20", "60"].map((v) => (
+            <DropdownMenuRadioItem key={v} value={v} className="tnum">
+              {v}× {v === "1" ? "timp real" : "accelerat"}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={async () => {
+            await post("/api/reset")
+            reset()
+            toast("Demo resetat. Ora 22:15, echipele la bază.")
+          }}
+        >
+          <ArrowCounterClockwiseIcon weight="bold" />
+          Resetează demo
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -222,25 +280,29 @@ function PhoneButton() {
   const port = useStore((s) => s.port)
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" className="gap-2">
-          <Smartphone />
-          Telefon
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-60">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Telefonul echipei" className="text-ink-2 hover:text-ink">
+              <DeviceMobileIcon weight="bold" className="size-[18px]" />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Telefonul echipei M1</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end" className="w-64">
         <div className="flex flex-col items-center gap-3 text-center">
           <img
             src="/qr.svg?team=M1"
             alt="Cod QR pentru telefonul echipei M1"
-            width={168}
-            height={168}
-            className="size-[168px] rounded-md bg-white p-2"
+            width={176}
+            height={176}
+            className="size-[176px] rounded-[8px] bg-white p-2"
           />
           <div className="text-[13px] leading-snug">
             <div className="font-semibold">Telefonul medicului M1</div>
             <div className="text-ink-3">Scanați de pe același Wi-Fi.</div>
-            <div className="mt-1 font-mono text-[12px] break-all text-ink-2">
+            <div className="mt-1.5 text-[12px] break-all text-ink-2 tnum">
               {lan}:{port}/echipa/M1
             </div>
           </div>

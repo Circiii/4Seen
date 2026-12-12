@@ -5,24 +5,24 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Paleta Beach, Please! (beach-please.ro): negru, verde neon, magenta, auriu.
-   Roluri în 4seen: verde = echipele noastre și acțiunile; roșu / auriu = ce se întâmplă acum;
-   magenta = prognoza (ce urmează). */
+/* Paleta Beach, Please! (beach-please.ro): negru, verde neon, magenta, auriu, adusă la o cameră de control
+   noaptea: suprafețe negru-albăstrui, verdele doar pentru echipele noastre și acțiuni, roșu / auriu pentru
+   ce se întâmplă acum, magenta pentru prognoză. */
 :root {
-  --bp-bg: #050505;
-  --bp-s1: #0c0d0c;
-  --bp-s2: #161816;
-  --bp-s3: #232523;
-  --bp-edge: rgb(255 255 255 / 0.09);
-  --bp-edge-2: rgb(255 255 255 / 0.14);
-  --bp-ink: #ffffff;
-  --bp-ink-2: rgb(255 255 255 / 0.66);
-  --bp-ink-3: rgb(255 255 255 / 0.48);
-  --bp-green: #00ff00;
-  --bp-green-hi: #3dff3d;
-  --bp-magenta: #e24cf8;
-  --bp-gold: #ffc94d;
-  --bp-red: #ff453a;
+  --bp-bg: #07090c;
+  --bp-s1: #0c1015;
+  --bp-s2: #131920;
+  --bp-s3: #1c232c;
+  --bp-edge: rgb(214 226 240 / 0.08);
+  --bp-edge-2: rgb(214 226 240 / 0.14);
+  --bp-ink: #f1f4f7;
+  --bp-ink-2: rgb(226 233 241 / 0.7);
+  --bp-ink-3: rgb(226 233 241 / 0.5);
+  --bp-green: #3cf56c;
+  --bp-green-hi: #6dff92;
+  --bp-magenta: #dd5cf7;
+  --bp-gold: #ffc24d;
+  --bp-red: #ff4f4a;
 
   --background: var(--bp-bg);
   --foreground: var(--bp-ink);
@@ -31,7 +31,7 @@
   --popover: var(--bp-s2);
   --popover-foreground: var(--bp-ink);
   --primary: var(--bp-green);
-  --primary-foreground: #000000;
+  --primary-foreground: #04140a;
   --secondary: var(--bp-s2);
   --secondary-foreground: var(--bp-ink);
   --muted: var(--bp-s2);
@@ -41,13 +41,13 @@
   --destructive: var(--bp-red);
   --border: var(--bp-edge);
   --input: var(--bp-edge-2);
-  --ring: rgb(0 255 0 / 0.6);
+  --ring: rgb(60 245 108 / 0.6);
   --chart-1: var(--bp-magenta);
   --chart-2: var(--bp-gold);
   --chart-3: var(--bp-red);
   --chart-4: var(--bp-green);
   --chart-5: var(--bp-ink-2);
-  --radius: 0.75rem;
+  --radius: 0.625rem;
 }
 
 @theme inline {
@@ -127,8 +127,12 @@
     cursor: pointer;
   }
   ::selection {
-    background: rgb(0 255 0 / 0.85);
-    color: #000;
+    background: rgb(60 245 108 / 0.85);
+    color: #04140a;
+  }
+  input,
+  textarea {
+    caret-color: var(--bp-green);
   }
   :focus-visible {
     outline: 2px solid var(--bp-green);

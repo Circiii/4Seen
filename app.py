@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
+import io
 import ipaddress
+import itertools
 import json
 import math
 import os
@@ -32,11 +35,11 @@ if sys.platform == "darwin":
         pass
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from risk import RiskModel, zone_features
+from risk import BASE_DENS, RiskModel, zone_features
 from sitegraph import NODES, ZONES, SiteGraph
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,6 +78,19 @@ HTTPS_PORT: int | None = None
 # camera -> dreptunghiul din hartă pe care îl acoperă (metri)
 CAM_RECT = {"foh": (300, 68, 400, 122), "main": (250, 140, 450, 215), "s2": (552, 150, 632, 228),
             "barw": (150, 155, 200, 200), "food": (255, 248, 420, 298), "entr": (300, 340, 410, 390)}
+# unde e montată camera fiecărei zone (stâlp de lumini, turn de sunet, poartă); la fel ca în web/src/lib/sitemap.ts
+CAM_MOUNT = {"foh": (486, 46), "main": (190, 128), "entr": (438, 406), "s2": (660, 244), "food": (236, 318),
+             "barw": (134, 140), "bare": (574, 236), "toilw": (90, 252), "toile": (624, 290), "camp": (116, 150)}
+
+# calibrare implicită
+LIVE_AREA = 60.0  # m² de teren în cadru: telefon ținut spre mulțime (aprox. 10 m în față, ~65° lățime)
+LIVE_FOV = 65.0  # grade, camera principală a unui telefon pe orizontal
+DEMO_FOV = 44.0  # conul desenat pe hartă pentru camerele demo
+COOLDOWN_S = 30.0  # același tip de alertă din aceeași cameră: cel mult o dată la 30 s
+MAX_FRAME_BYTES = 4 << 20  # cadre mai mari de atât de la telefon se ignoră
+CLOSED = ("rezolvat", "fals pozitiv", "anulat")  # incidente închise
+LAST_ALERT: dict[tuple, float] = {}  # (cameră, tip) -> ultima alertă acceptată
+CAM_SEEN: dict[str, str] = {}  # cameră live -> ultimul status văzut (pentru jurnal)
 
 TEAM_TYPES = {"medic": "Echipaj medical", "sec": "Securitate", "steward": "Steward"}
 TEAMS = {
@@ -113,10 +129,21 @@ def clock_str(t_min):
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
-def audit(msg, kind="info", ref=None):
-    e = {"ts": time.time(), "clock": time.strftime("%H:%M:%S"), "msg": msg, "kind": kind, "ref": ref}
+LOG_SEQ = itertools.count(1)
+JOURNAL = {"path": None}  # --jurnal: fiecare intrare se adaugă și într-un fișier JSONL
+
+
+def audit(msg, kind="info", ref=None, actor="sistem", cat="sistem", cam=None):
+    """Jurnalul evenimentului (în stilul SGSA): doar adăugare, cu oră, cine și ce. Nu se șterge nimic din el."""
+    e = {"id": next(LOG_SEQ), "ts": time.time(), "clock": time.strftime("%H:%M:%S"), "msg": msg, "kind": kind,
+         "ref": ref, "actor": actor, "cat": cat, "mode": MODE, "cam": cam}
     AUDIT.append(e)
-    del AUDIT[:-200]
+    if JOURNAL["path"]:
+        try:
+            with open(JOURNAL["path"], "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(e, ensure_ascii=False) + "\n")
+        except OSError as err:
+            print("jurnal:", err)
     broadcast({"t": "audit", "e": e})
 
 
@@ -162,11 +189,37 @@ def cam_density(c):
     return d
 
 
+def default_mount(zone):
+    """Poziția și direcția estimate ale camerei unei zone: stâlpul din CAM_MOUNT, privind spre centrul zonei."""
+    tx, ty = centroid(ZONES[zone]["poly"])
+    mx, my = CAM_MOUNT.get(zone, (tx, ty - 40))
+    return (float(mx), float(my)), round(math.degrees(math.atan2(ty - my, tx - mx)) % 360, 1)
+
+
+def cam_geo(c):
+    """(poziție, direcție în grade, câmp vizual în grade, setată de operator?)"""
+    pos, head = default_mount(c.zone)
+    fov = c.fov or (LIVE_FOV if c.kind != "demo" else 34.0 if c.zone == "camp" else DEMO_FOV)
+    if c.pos is not None:
+        pos = c.pos
+    if c.heading is not None:
+        head = c.heading
+    return pos, head, fov, c.pos is not None
+
+
 def cam_info(c):
+    pos, head, fov, placed = cam_geo(c)
+    now = time.time()
     return {"zone": c.zone, "fps": round(float(c.fps), 1), "persons": int(c.persons), "status": c.status,
             "turb": round(float(c.turb_index), 2), "direction": c.direction, "count": int(c.crowd_count),
             "kind": c.kind, "label": c.label, "density": round(float(cam_density(c)), 2), "flow": c.flow(),
-            "view_fps": round(float(c.view_fps), 1)}
+            "view_fps": round(float(c.view_fps), 1),
+            "pos": [round(pos[0], 1), round(pos[1], 1)], "heading": head, "fov": fov,
+            "view_area_m2": float(c.view_area_m2), "placed": placed,
+            "warming": now < c.warm_until,
+            "signal_age": round(now - c.last_rx, 1) if c.last_rx else None,
+            "connected": (c.cam_id in PHONES) if c.kind == "phone" else None,
+            "bad_frames": int(c.bad_frames)}
 
 
 def set_mode(mode):
@@ -179,16 +232,131 @@ def set_mode(mode):
             if c.paused:
                 c.status = "pauză"
     if changed:
-        audit("Mod live: camere reale" if mode == "live" else "Mod demo: clipuri înregistrate", "info")
+        audit("Mod live: doar camerele voastre, fără date simulate" if mode == "live"
+              else "Mod demo: clipuri înregistrate și scenariul serii", "info", actor="operator", cat="mod")
+        if mode == "live":  # incidentele demo nu au echipe reale pe teren: le închidem și eliberăm echipele
+            n = 0
+            for inc in list(INCIDENTS.values()):
+                if inc.get("mode", "demo") == "demo" and inc["status"] not in CLOSED:
+                    close_incident(inc, "anulat", "trecere în modul live")
+                    n += 1
+            if n:
+                audit(f"{n} incidente demo închise (anulat), echipele lor sunt libere", "info", cat="mod")
         compute_risk()
         broadcast({"t": "risk", **RISK})
+        broadcast_incidents()
     broadcast(state_msg())
 
 
-def add_live_cam(cid, source, zone, kind, label):
+def broadcast_incidents():
+    """Lista completă a incidentelor modului curent (după schimbarea modului sau reset)."""
+    broadcast({"t": "incidents", "mode": MODE, "list": [public_inc(i) for i in mode_incidents()]})
+
+
+def mode_incidents():
+    return [i for i in list(INCIDENTS.values()) if i.get("mode", "demo") == MODE]
+
+
+# ---------------- calibrarea camerelor ----------------
+DIR_NAMES = ("right", "left", "up", "down", "auto", "off")
+
+
+def _num(v, lo, hi, what):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what}: trebuie să fie un număr.")
+    if not math.isfinite(x) or not lo <= x <= hi:
+        raise ValueError(f"{what}: între {lo:g} și {hi:g}.")
+    return x
+
+
+def parse_calib(body):
+    """Câmpurile de calibrare dintr-un corp JSON sau din parametrii URL. -> dict cu valori validate.
+    ValueError cu mesaj pentru operator dacă ceva nu e valid (atunci nu se aplică nimic)."""
+    out = {}
+    if "pos" in body:
+        p = body["pos"]
+        if p is None or p == "":
+            out["pos"] = None
+        else:
+            if isinstance(p, str):
+                p = p.split(",")
+            if not isinstance(p, (list, tuple)) or len(p) != 2:
+                raise ValueError("pos: [x, y] în metri pe hartă.")
+            out["pos"] = (_num(p[0], -500, 1500, "pos x"), _num(p[1], -500, 1500, "pos y"))
+    if "heading" in body:
+        h = body["heading"]
+        out["heading"] = None if h is None or h == "" else round(_num(h, -3600, 3600, "heading") % 360, 1)
+    if "fov" in body:
+        out["fov"] = None if body["fov"] is None else _num(body["fov"], 10, 170, "fov (grade)")
+    for k in ("view_area_m2", "area"):
+        if k in body and body[k] is not None:
+            out["view_area_m2"] = _num(body[k], 1, 5000, "suprafața cadrului (m²)")
+    if body.get("zone") is not None:
+        if body["zone"] not in ZONES:
+            raise ValueError(f"Zonă necunoscută: {body['zone']}.")
+        out["zone"] = body["zone"]
+    if body.get("label") is not None:
+        lab = str(body["label"]).strip()[:40]
+        if lab:
+            out["label"] = lab
+    for k in ("direction", "dir"):
+        if body.get(k) is not None:
+            if body[k] not in DIR_NAMES:
+                raise ValueError("Sens necunoscut: right, left, up, down, auto sau off.")
+            out["direction"] = body[k]
+    if body.get("turb_sens") is not None:
+        out["turb_sens"] = _num(body["turb_sens"], 1, 8, "sensibilitate turbulență")
+    if body.get("down_secs") is not None:
+        out["down_secs"] = _num(body["down_secs"], 0.5, 30, "secunde la sol")
+    return out
+
+
+def apply_calib(cam, vals, by_operator):
+    """Aplică valorile validate; ce schimbă operatorul nu mai e suprascris la reconectarea telefonului."""
+    for k, v in vals.items():
+        if not by_operator and k in cam.patched:
+            continue
+        setattr(cam, k, v)
+        if by_operator:
+            cam.patched.add(k)
+
+
+def calib_text(vals):
+    parts = []
+    if "zone" in vals:
+        parts.append(f"zona {ZONES[vals['zone']]['name']}")
+    if "pos" in vals:
+        parts.append("poziție estimată din zonă" if vals["pos"] is None
+                     else f"poziție ({vals['pos'][0]:.0f}, {vals['pos'][1]:.0f})")
+    if "heading" in vals:
+        parts.append("direcție estimată" if vals["heading"] is None else f"direcție {vals['heading']:.0f}°")
+    if vals.get("fov") is not None:
+        parts.append(f"câmp vizual {vals['fov']:.0f}°")
+    if "view_area_m2" in vals:
+        parts.append(f"suprafață {vals['view_area_m2']:.0f} m²")
+    if "label" in vals:
+        parts.append(f"nume „{vals['label']}”")
+    if "direction" in vals:
+        parts.append(f"sens contra-flux {vals['direction']}")
+    if "turb_sens" in vals:
+        parts.append(f"prag turbulență ×{vals['turb_sens']:g}")
+    if "down_secs" in vals:
+        parts.append(f"cădere după {vals['down_secs']:g} s la sol")
+    return ", ".join(parts)
+
+
+def add_live_cam(cid, source, zone, kind, label, calib=None):
     from cv import Camera
-    cam = Camera(cid, source, zone, on_cv_event, model_path=OPTS["model"], direction="auto",
+    calib = dict(calib or {})
+    # contra-flux oprit implicit: pe imagini reale, cu oameni în ambele sensuri, „auto” dă multe alarme false
+    cam = Camera(cid, source, zone, on_cv_event, model_path=OPTS["model"], direction=calib.pop("direction", "off"),
+                 view_area_m2=calib.pop("view_area_m2", LIVE_AREA),
                  down_secs=OPTS["down"], blur=OPTS["blur"], realtime=False, kind=kind, label=label)
+    calib.pop("zone", None)
+    calib.pop("label", None)
+    apply_calib(cam, calib, by_operator=False)
     CAMERAS[cid] = cam
     cam.on_view = lambda: view_ready(cid)
     cam.start()
@@ -241,7 +409,7 @@ def live_zone_features():
     now = time.time()
     for zid in ZONES:
         live = {}
-        n_alerts = sum(1 for i in INCIDENTS.values() if i["zone"] == zid and now - i["ts"] < 900)
+        n_alerts = zone_alerts(zid, now)
         if n_alerts:
             live["alerte_cv_15min"] = float(n_alerts)
         for cam in list(CAMERAS.values()):
@@ -256,20 +424,101 @@ def live_zone_features():
     return feats
 
 
+def zone_obs():
+    """Ce măsoară acum camerele modului curent, pe zone (doar camerele cu imagine: status „live”)."""
+    obs = {}
+    for c in mode_cams().values():
+        o = obs.setdefault(c.zone, {"cams": [], "live": [], "density": 0.0, "people": 0, "turb": 0.0})
+        o["cams"].append(c.cam_id)
+        if c.status != "live":
+            continue
+        o["live"].append(c.cam_id)
+        o["density"] = max(o["density"], float(cam_density(c)))
+        o["people"] = max(o["people"], int(max(c.persons, c.crowd_count)))
+        if c.persons >= 5:  # cu puțini oameni indicele de turbulență nu spune nimic
+            o["turb"] = max(o["turb"], float(c.turb_index) / max(float(c.turb_sens), 1e-3))
+    return obs
+
+
+def zone_alerts(zid, now, window=900):
+    """Alertele din zonă în ultimele 15 min, din modul curent; falsele pozitive și cele anulate nu contează."""
+    return sum(1 for i in mode_incidents()
+               if i["zone"] == zid and now - i["ts"] < window and i["status"] not in ("fals pozitiv", "anulat"))
+
+
+def coverage():
+    """Pe zone: acoperită de o cameră cu imagine acum? densitatea (p/m²) și de unde vine.
+    Live: doar camerele voastre; zonă fără cameră = fără date (density None). Demo: scenariul serii."""
+    obs = zone_obs()
+    out = {}
+    if MODE == "live":
+        for zid in ZONES:
+            o = obs.get(zid)
+            cov = bool(o and o["live"])
+            out[zid] = {"covered": cov, "density": round(o["density"], 2) if cov else None,
+                        "people": o["people"] if cov else None, "cams": o["cams"] if o else [],
+                        "source": "camera" if cov else None}
+        return out
+    feats = live_zone_features()
+    for zid in ZONES:
+        o = obs.get(zid)
+        out[zid] = {"covered": bool(o and o["live"]), "density": round(feats[zid]["densitate"], 2),
+                    "people": int(feats[zid]["oameni_in_zona"]), "cams": o["cams"] if o else [],
+                    "source": "scenariu"}
+    return out
+
+
 def densities():
+    """Densitatea folosită la rute. Live: măsurată acolo unde e cameră; în rest densitatea tipică a tipului de
+    zonă (presupunere fixă din planul amplasamentului, nu o simulare)."""
+    if MODE == "live":
+        obs = zone_obs()
+        return {zid: (obs[zid]["density"] if zid in obs and obs[zid]["live"] else BASE_DENS[z["type"]])
+                for zid, z in ZONES.items()}
     return {zid: f["densitate"] for zid, f in live_zone_features().items()}
 
 
+def live_risk():
+    """Risc în modul live, doar din ce văd camerele: densitate (praguri Fruin), turbulență, alerte recente.
+    Modelul ML nu rulează aici: ar avea nevoie de vreme, program și vânzări, pe care în live nu le avem."""
+    obs = zone_obs()
+    now = time.time()
+    zones = {}
+    for zid in ZONES:
+        o = obs.get(zid)
+        if not o or not o["live"]:
+            zones[zid] = {"covered": False, "lam": None, "level": None, "top": [], "dens": None, "people": None,
+                          "cams": o["cams"] if o else [], "source": None}
+            continue
+        d, tr, n = o["density"], o["turb"], zone_alerts(zid, now)
+        lv_d = 0 if d < 2 else 1 if d < 3.5 else 2 if d < 5 else 3
+        lv_t = 2 if tr >= 1 else 1 if tr >= 0.6 else 0
+        lv_a = 2 if n >= 3 else 1 if n >= 1 else 0
+        top = [{"f": "densitate (p/m²)", "v": float(lv_d), "val": round(d, 2)},
+               {"f": "turbulență mulțime", "v": float(lv_t), "val": round(tr, 2)},
+               {"f": "alerte camere 15 min", "v": float(lv_a), "val": float(n)}]
+        zones[zid] = {"covered": True, "lam": None, "level": max(lv_d, lv_t, lv_a),
+                      "top": sorted([t for t in top if t["v"] > 0], key=lambda t: -t["v"]),
+                      "dens": round(d, 2), "people": o["people"], "cams": o["cams"], "source": "camera"}
+    return zones
+
+
 def compute_risk():
+    if MODE == "live":  # fără prognoză și fără pre-poziționare: ambele depind de scenariul simulat
+        RISK.update(zones=live_risk(), forecast={}, steps=[], recs=[], forecast_available=False, mode="live")
+        return
     feats = live_zone_features()
+    obs = zone_obs()
     zids = list(feats)
     preds = risk_model.predict([feats[z] for z in zids])
     zones = {}
     for zid, p in zip(zids, preds):
         lam = p["lam"]
         level = 0 if lam < 0.5 else 1 if lam < 1.2 else 2 if lam < 2.5 else 3
+        o = obs.get(zid)
         zones[zid] = {"lam": round(lam, 2), "level": level, "top": p["top"],
-                      "dens": round(feats[zid]["densitate"], 2), "people": int(feats[zid]["oameni_in_zona"])}
+                      "dens": round(feats[zid]["densitate"], 2), "people": int(feats[zid]["oameni_in_zona"]),
+                      "covered": bool(o and o["live"]), "cams": o["cams"] if o else [], "source": "scenariu"}
     # prognoză 60 min înainte (caracteristici viitoare cunoscute: program, vreme)
     fc = {}
     t0 = SCENARIO["t_min"]
@@ -279,6 +528,7 @@ def compute_risk():
         fc[zid] = [round(x["lam"], 2) for x in risk_model.predict(fl)]
     RISK["zones"], RISK["forecast"], RISK["steps"] = zones, fc, steps
     RISK["recs"] = recommendations(zones, fc)
+    RISK["forecast_available"], RISK["mode"] = True, "demo"
 
 
 def recommendations(zones, fc):
@@ -334,6 +584,18 @@ def map_point(cam_zone, x, y):
     return x1 + x * (x2 - x1), y1 + y * (y2 - y1)
 
 
+def project(cam, x, y):
+    """Punctul din imagine (x, y în 0..1) pe hartă, pentru o cameră așezată de operator: direcția vine din
+    unghiul camerei și câmpul vizual, distanța din înălțimea în cadru (jos = aproape, sus = departe).
+    Adâncimea cadrului se deduce din suprafață: A = D² · tan(fov / 2)."""
+    (px, py), head, fov, _ = cam_geo(cam)
+    half = math.radians(fov) / 2
+    depth = math.sqrt(float(cam.view_area_m2) / max(math.tan(half), 0.05))
+    ang = math.radians(head) + (min(max(x, 0.0), 1.0) - 0.5) * 2 * half
+    d = depth * (0.2 + 0.8 * (1 - min(max(y, 0.0), 1.0)))
+    return px + d * math.cos(ang), py + d * math.sin(ang)
+
+
 def on_cv_event(ev):
     """Apelat din firul camerei."""
     cam = CAMERAS.get(ev.get("camera"))
@@ -341,23 +603,41 @@ def on_cv_event(ev):
         return
     if ev["state"] != "start":
         if ev["type"] == "CĂDERE":
-            for inc in INCIDENTS.values():
-                if inc["camera"] == ev["camera"] and inc["type"] == "CĂDERE" and inc["status"] != "rezolvat" \
+            for inc in list(INCIDENTS.values()):
+                if inc["camera"] == ev["camera"] and inc["type"] == "CĂDERE" and inc["status"] not in CLOSED \
                         and set(inc.get("tracks", [])) & set(ev["tracks"]):
                     inc["note"] = "persoana s-a ridicat (de verificat de echipă)"
                     broadcast({"t": "incident", "i": public_inc(inc)})
         return
+    if cam is not None and cam.pos is not None:  # cameră așezată pe hartă: locul exact din cadru
+        ev["mx"], ev["my"] = project(cam, ev.get("x", 0.5), ev.get("y", 0.5))
     if LOOP:
         LOOP.call_soon_threadsafe(lambda: create_incident(ev))
 
 
 def create_incident(ev, simulated=False):
     now = time.time()
-    for inc in INCIDENTS.values():  # deduplicare: un singur incident deschis per tip și zonă
+    cid = ev.get("camera")
+    if cid and not simulated:  # pauză per cameră și tip: aceeași alertă nu se repetă mai des de COOLDOWN_S
+        key = (cid, ev["type"])
+        if now - LAST_ALERT.get(key, 0.0) < COOLDOWN_S:
+            for inc in mode_incidents():
+                if inc["camera"] == cid and inc["type"] == ev["type"] and inc["status"] not in CLOSED:
+                    inc["hits"] = inc.get("hits", 1) + 1
+                    inc["t_last"] = now
+                    broadcast({"t": "incident", "i": public_inc(inc)})
+            return None
+        LAST_ALERT[key] = now
+    for inc in mode_incidents():  # deduplicare: un singur incident deschis per tip și zonă
         if inc["type"] == ev["type"] and inc["zone"] == ev["zone"]:
             # aceeași cameră care redă aceeași scenă (ex. clip în buclă) nu redeschide imediat cazul
             hold = 60 if ev.get("camera") and ev.get("camera") == inc.get("camera") else 10
-            if inc["status"] != "rezolvat" or now - (inc["t_resolve"] or 0) < hold:
+            if inc["status"] not in CLOSED:
+                inc["hits"] = inc.get("hits", 1) + 1
+                inc["t_last"] = now
+                broadcast({"t": "incident", "i": public_inc(inc)})
+                return inc
+            if now - (inc.get("t_close") or inc["t_resolve"] or 0) < hold:
                 return inc
     mx, my = (ev["mx"], ev["my"]) if "mx" in ev else map_point(ev["zone"], ev.get("x", 0.5), ev.get("y", 0.5))
     iid = uuid.uuid4().hex[:6].upper()
@@ -366,7 +646,9 @@ def create_incident(ev, simulated=False):
            "detail": ev.get("detail", ""), "x": mx, "y": my, "tracks": ev.get("tracks", []),
            "status": "nou", "team": None, "route": None, "clip": None, "sev": SEV.get(ev["type"], 1),
            "simulated": simulated, "t_detect": ev.get("ts", now), "t_assign": None, "t_accept": None,
-           "t_arrive": None, "t_resolve": None, "excluded": []}
+           "t_arrive": None, "t_resolve": None, "excluded": [],
+           "mode": MODE, "confidence": None if simulated else ev.get("conf"), "hits": 1, "t_last": now,
+           "confirmed": False, "t_confirm": None, "t_close": None, "closed_by": None, "close_reason": None}
     INCIDENTS[iid] = inc
     cam = CAMERAS.get(ev.get("camera"))
     if cam is None and simulated:  # incident simulat într-o zonă cu cameră: atașăm imaginile reale ale camerei
@@ -395,8 +677,9 @@ def create_incident(ev, simulated=False):
                     broadcast({"t": "incident", "i": public_inc(inc)})
                     return
         asyncio.ensure_future(wait_clip())
-    audit(f"{ev['type']} detectat — {inc['zone_name']} ({inc['detail']})" + (" [SIMULAT]" if simulated else ""),
-          "alert", iid)
+    conf = f", scor {inc['confidence']:.2f}" if inc["confidence"] is not None else ""
+    audit(f"{ev['type']} detectat — {inc['zone_name']} ({inc['detail']}{conf})" + (" [SIMULAT]" if simulated else ""),
+          "alert", iid, actor="operator" if simulated else "sistem", cat="alerta", cam=inc["camera"])
     dispatch(inc)
     return inc
 
@@ -415,32 +698,44 @@ async def add_caption(inc, jpeg):
         broadcast({"t": "incident", "i": public_inc(inc)})
 
 
-def dispatch(inc):
+def team_route(tid, inc, target, dens):
+    """Ruta echipei până la incident (graf + ultimii metri până la punctul exact)."""
+    r = graph.route(TEAMS[tid]["node"], target, dens, aware=True)
+    if not r:
+        return None
+    last = math.hypot(inc["x"] - NODES[target][0], inc["y"] - NODES[target][1])
+    r["secs"] += last / 1.0
+    r["meters"] += last
+    return r
+
+
+def dispatch(inc, actor="sistem"):
     dens = densities()
     target, _ = graph.nearest_node(inc["x"], inc["y"], allow_service=True)
     inc["target_node"] = target
-    best = None
     cands = []
     for typ in NEEDS.get(inc["type"], ["steward"]):
         for tid, t in TEAMS.items():
             if t["type"] != typ or t["status"] != "liber" or tid in inc["excluded"]:
                 continue
-            r = graph.route(t["node"], target, dens, aware=True)
-            if not r:
-                continue
-            last = math.hypot(inc["x"] - NODES[target][0], inc["y"] - NODES[target][1])
-            r["secs"] += last / 1.0
-            r["meters"] += last
-            cands.append((tid, r))
+            r = team_route(tid, inc, target, dens)
+            if r:
+                cands.append((tid, r))
         if cands:
             break
     if not cands:
         inc["status"] = "fără echipă liberă"
-        audit(f"Nicio echipă liberă pentru {inc['id']} — escaladare la coordonator", "warn", inc["id"])
+        audit(f"Nicio echipă liberă pentru {inc['id']} — escaladare la coordonator", "warn", inc["id"],
+              cat="dispecerat")
         broadcast({"t": "incident", "i": public_inc(inc)})
         return
     cands.sort(key=lambda c: c[1]["secs"])
     tid, r = cands[0]
+    assign(inc, tid, r, dens, cands[1:4], actor)
+
+
+def assign(inc, tid, r, dens, alts=(), actor="sistem"):
+    target = inc["target_node"]
     naive = graph.route(TEAMS[tid]["node"], target, dens, aware=False)
     t = TEAMS[tid]
     t.update({"status": "alocat", "incident": inc["id"], "route": r, "leg_i": 0, "leg_t": 0.0})
@@ -449,24 +744,45 @@ def dispatch(inc):
     inc.update({"status": "alocat", "team": tid, "route": r,
                 "eta": round(r["secs"]), "naive_eta": round(naive["secs"]) if naive else None,
                 "naive_path": naive["path"] if naive else None,
-                "alts": [{"team": c[0], "eta": round(c[1]["secs"])} for c in cands[1:4]]})
+                "alts": [{"team": c[0], "eta": round(c[1]["secs"])} for c in alts]})
     gain = ""
     if naive and naive["secs"] - r["secs"] > 10:
         gain = f"; prin mulțime ar fi durat {fmt_secs(naive['secs'])}"
-    audit(f"{t['name']} alocat la {inc['id']} — ETA {fmt_secs(r['secs'])}, {int(r['meters'])} m{gain}",
-          "dispatch", inc["id"])
+    who = "Operator: " if actor == "operator" else ""
+    audit(f"{who}{t['name']} alocat la {inc['id']} — ETA {fmt_secs(r['secs'])}, {int(r['meters'])} m{gain}",
+          "dispatch", inc["id"], actor=actor, cat="dispecerat")
     broadcast({"t": "incident", "i": public_inc(inc)})
 
     async def escalate(iid=inc["id"], team=tid):
         await asyncio.sleep(45)
         i = INCIDENTS.get(iid)
         if i and i["team"] == team and i["status"] == "alocat":
-            audit(f"{TEAMS[team]['name']} nu a confirmat în 45 s — realocare automată", "warn", iid)
+            audit(f"{TEAMS[team]['name']} nu a confirmat în 45 s — realocare automată", "warn", iid, cat="dispecerat")
             TEAMS[team].update({"status": "liber", "incident": None, "route": None})
             i["excluded"].append(team)
             i["team"], i["route"] = None, None
             dispatch(i)
     asyncio.ensure_future(escalate())
+
+
+def release_team(inc):
+    """Echipa alocată se eliberează (rămâne unde a ajuns pe hartă)."""
+    tid = inc.get("team")
+    if tid and TEAMS[tid]["incident"] == inc["id"]:
+        TEAMS[tid].update({"status": "liber", "incident": None, "route": None})
+    return tid
+
+
+def close_incident(inc, status, reason=None, actor="sistem"):
+    """Închide un incident: rezolvat, fals pozitiv sau anulat. Rămâne în istoric; echipa e liberă."""
+    now = time.time()
+    tid = release_team(inc)
+    inc.update({"status": status, "t_close": now, "closed_by": actor, "close_reason": reason})
+    if status == "rezolvat":
+        inc["t_resolve"] = now
+    elif tid:  # telefonul echipei nu mai arată cazul; păstrăm cine fusese trimis
+        inc["team_was"], inc["team"], inc["route"] = tid, None, None
+    broadcast({"t": "incident", "i": public_inc(inc)})
 
 
 def public_inc(inc):
@@ -478,24 +794,28 @@ def team_action(tid, action):
     if not t:
         return {"ok": False}
     inc = INCIDENTS.get(t["incident"]) if t["incident"] else None
+    if inc is not None and inc["status"] in CLOSED:  # închis între timp de operator
+        inc = None
     now = time.time()
     if action == "preiau" and inc and t["status"] == "alocat":
         t["status"] = "în drum"
         inc["status"], inc["t_accept"] = "în drum", now
-        audit(f"{t['name']} a preluat {inc['id']} — pleacă spre {inc['zone_name']}", "ok", inc["id"])
+        audit(f"{t['name']} a preluat {inc['id']} — pleacă spre {inc['zone_name']}", "ok", inc["id"],
+              actor=tid, cat="echipa")
     elif action == "ajuns" and inc:
         arrive(t, inc)
     elif action == "rezolvat" and inc:
         if inc["t_arrive"] is None:
             arrive(t, inc)
-        inc["status"], inc["t_resolve"] = "rezolvat", now
+        inc.update({"status": "rezolvat", "t_resolve": now, "t_close": now, "closed_by": tid})
         t.update({"status": "liber", "incident": None, "route": None})
-        audit(f"{inc['id']} rezolvat de {t['name']} — total {fmt_secs(now - inc['t_detect'])}", "ok", inc["id"])
+        audit(f"{inc['id']} rezolvat de {t['name']} — total {fmt_secs(now - inc['t_detect'])}", "ok", inc["id"],
+              actor=tid, cat="echipa")
     elif action == "refuz" and inc:
         t.update({"status": "liber", "incident": None, "route": None})
         inc["excluded"].append(tid)
         inc["team"], inc["route"] = None, None
-        audit(f"{t['name']} a refuzat {inc['id']} — realocare", "warn", inc["id"])
+        audit(f"{t['name']} a refuzat {inc['id']} — realocare", "warn", inc["id"], actor=tid, cat="echipa")
         dispatch(inc)
     if inc:
         broadcast({"t": "incident", "i": public_inc(inc)})
@@ -512,7 +832,7 @@ def arrive(t, inc):
     if inc.get("target_node"):
         t["node"] = inc["target_node"]
     audit(f"{t['name']} a ajuns la {inc['id']} — detecție→sosire {fmt_secs(inc['t_arrive'] - inc['t_detect'])}"
-          f" (animație ×{SPEEDUP['move']:.0f})", "ok", inc["id"])
+          f" (animație ×{SPEEDUP['move']:.0f})", "ok", inc["id"], actor=t["id"], cat="echipa")
 
 
 def move_teams(dt):
@@ -543,7 +863,7 @@ def move_teams(dt):
                     broadcast({"t": "incident", "i": public_inc(inc)})
             else:
                 t["status"], t["route"] = "liber", None
-                audit(f"{t['name']} pre-poziționat la {NODES[t['node']][2]}", "ok")
+                audit(f"{t['name']} pre-poziționat la {NODES[t['node']][2]}", "ok", actor=t["id"], cat="echipa")
         else:
             leg = legs[t["leg_i"]]
             ax, ay, _ = NODES[leg["a"]]
@@ -553,26 +873,54 @@ def move_teams(dt):
 
 
 def kpis():
-    done = [i for i in INCIDENTS.values() if i["t_assign"]]
+    incs = mode_incidents()  # doar modul curent: în live nu amestecăm cifrele demo
+    done = [i for i in incs if i["t_assign"]]
     def avg(vals):
         vals = [v for v in vals if v is not None]
         return round(sum(vals) / len(vals), 1) if vals else None
     return {
-        "incidente": len(INCIDENTS),
-        "active": sum(1 for i in INCIDENTS.values() if i["status"] != "rezolvat"),
+        "incidente": len(incs),
+        "active": sum(1 for i in incs if i["status"] not in CLOSED),
         "detect_to_assign": avg([i["t_assign"] - i["t_detect"] for i in done]),
         "assign_to_accept": avg([i["t_accept"] - i["t_assign"] for i in done if i["t_accept"]]),
         "eta_mediu": avg([i.get("eta") for i in done]),
         "castig_ruta": avg([(i["naive_eta"] - i["eta"]) for i in done if i.get("naive_eta")]),
+        "fals_pozitive": sum(1 for i in incs if i["status"] == "fals pozitiv"),
+        "confirmate": sum(1 for i in incs if i.get("confirmed")),
     }
 
 
 def state_msg():
-    return {"t": "state", "clock": clock_str(SCENARIO["t_min"]), "scenario": SCENARIO,
+    live = MODE == "live"
+    return {"t": "state", "clock": time.strftime("%H:%M") if live else clock_str(SCENARIO["t_min"]),
+            "clock_src": "real" if live else "scenariu", "scenario": SCENARIO,
             "teams": {k: {kk: vv for kk, vv in v.items() if kk != "route"} | {"path": (v["route"] or {}).get("path")}
                       for k, v in TEAMS.items()},
+            "team_pos": "simulat",  # echipele nu au GPS: poziția e animată pe ruta calculată
             "mode": MODE, "cams": {k: cam_info(c) for k, c in mode_cams().items()},
+            "coverage": coverage(), "forecast_available": not live,
             "kpi": kpis()}
+
+
+def watch_cams():
+    """Jurnal pentru camerele live: primul cadru, semnal pierdut (peste 3 s fără cadre), semnal revenit."""
+    for cid, c in list(CAMERAS.items()):
+        if c.kind == "demo":
+            continue
+        prev, cur = CAM_SEEN.get(cid), c.status
+        if prev == cur:
+            continue
+        CAM_SEEN[cid] = cur
+        name = f"{c.label} ({cid}) — {ZONES[c.zone]['name']}"
+        if cur == "fără semnal" and prev is not None:
+            audit(f"Cameră fără semnal: {name}", "warn", actor=cid, cat="camera", cam=cid)
+        elif cur == "live" and prev == "fără semnal":
+            audit(f"Cameră din nou live: {name}", "ok", actor=cid, cat="camera", cam=cid)
+        elif cur == "live":
+            audit(f"Cameră live, primul cadru: {name}", "ok", actor=cid, cat="camera", cam=cid)
+    for cid in list(CAM_SEEN):
+        if cid not in CAMERAS:
+            del CAM_SEEN[cid]
 
 
 async def ticker():
@@ -583,11 +931,15 @@ async def ticker():
         now = time.time()
         dt = now - last
         last = now
-        if SCENARIO["running"]:
-            SCENARIO["t_min"] = min(720, SCENARIO["t_min"] + dt / 60 * SCENARIO["speed"])
-        move_teams(dt)
         k += 1
-        broadcast(state_msg())
+        try:
+            if SCENARIO["running"]:
+                SCENARIO["t_min"] = min(720, SCENARIO["t_min"] + dt / 60 * SCENARIO["speed"])
+            move_teams(dt)
+            watch_cams()
+            broadcast(state_msg())
+        except Exception as e:  # ticker-ul nu are voie să se oprească
+            print("ticker error", type(e).__name__, e)
         if k % 8 == 1:
             try:
                 compute_risk()
@@ -627,14 +979,16 @@ def camera_page():
 
 
 @app.get("/qr.svg")
-def qr_svg(team: str = "M1", cam: str | None = None):
-    import io
+def qr_svg(team: str = "M1", cam: str | None = None, area: str | None = None):
     import qrcode
     import qrcode.image.svg
-    from fastapi.responses import Response
     if cam:  # pagina camerei pentru telefon, direct în zona dată (HTTPS: browserul cere asta pentru cameră)
         base = f"https://{lan_ip()}:{HTTPS_PORT}" if HTTPS_PORT else f"http://{lan_ip()}:{PORT}"
-        url = f"{base}/camera?zone={quote(cam)}"
+        try:
+            a = _num(area, 1, 5000, "area") if area not in (None, "") else LIVE_AREA
+        except ValueError:
+            a = LIVE_AREA
+        url = f"{base}/camera?zone={quote(cam)}&area={a:g}"
     else:
         url = f"http://{lan_ip()}:{PORT}/echipa/{team}"
     img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=1)
@@ -643,16 +997,30 @@ def qr_svg(team: str = "M1", cam: str | None = None):
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 
+CFG = {"cooldown_s": COOLDOWN_S, "max_cams": MAX_CAMS, "live_area_m2": LIVE_AREA, "live_fov": LIVE_FOV}
+
+
 @app.get("/api/init")
 def api_init():
+    from cv import STALE_S, WARMUP_S
     return {"graph": graph.export(), "teams": TEAMS, "team_types": TEAM_TYPES,
-            "incidents": [public_inc(i) for i in INCIDENTS.values()], "audit": AUDIT[-60:],
+            "incidents": [public_inc(i) for i in mode_incidents()], "audit": AUDIT[-200:], "log_total": len(AUDIT),
             "risk": RISK, "cam_ids": list(mode_cams()), "cam_rect": CAM_RECT, "lan": lan_ip(), "port": PORT,
-            "https_port": HTTPS_PORT, **state_msg()}
+            "https_port": HTTPS_PORT,
+            "cfg": CFG | {"warmup_s": WARMUP_S, "stale_s": STALE_S, "down_s": OPTS["down"]}, **state_msg()}
 
 
 def fail(msg, code=400):
     return JSONResponse({"ok": False, "error": msg}, code)
+
+
+async def read_body(request: Request) -> dict:
+    """Corp JSON opțional: gol sau invalid = {} (butoanele pot trimite POST fără corp)."""
+    try:
+        b = await request.json()
+    except Exception:
+        return {}
+    return b if isinstance(b, dict) else {}
 
 
 LIMIT_MSG = f"Sunt deja {MAX_CAMS} camere live. Șterge una ca să adaugi alta."
@@ -669,12 +1037,17 @@ async def api_mode(body: dict):
 
 @app.post("/api/cams")
 async def api_cams_add(body: dict):
-    """Cameră live nouă: {"src": "webcam" | "webcam:1" | link rtsp/http/YouTube, "zone": ..., "label"?: ...}"""
+    """Cameră live nouă: {"src": "webcam" | "webcam:1" | link rtsp/http/YouTube, "zone": ..., "label"?: ...,
+    "view_area_m2"?: 60, "pos"?: [x, y], "heading"?: grade, "fov"?: grade, "direction"?: "off"}"""
     src = str(body.get("src") or "").strip()
     zone = body.get("zone") or "main"
     label = str(body.get("label") or "").strip()[:40]
     if zone not in ZONES:
         return fail(f"Zonă necunoscută: {zone}.")
+    try:
+        calib = parse_calib({k: v for k, v in body.items() if k not in ("zone", "label", "src")})
+    except ValueError as e:
+        return fail(str(e))
     if len(live_cams()) >= MAX_CAMS:
         return fail(LIMIT_MSG, 409)
     if src == "webcam" or src.startswith("webcam:"):
@@ -701,7 +1074,7 @@ async def api_cams_add(body: dict):
     while f"live{LIVE_SEQ['n']}" in CAMERAS:
         LIVE_SEQ["n"] += 1
     cid = f"live{LIVE_SEQ['n']}"
-    cam = add_live_cam(cid, source, zone, kind, label)
+    cam = add_live_cam(cid, source, zone, kind, label, calib)
     # așteptăm prima deschidere a sursei, ca să putem spune clar dacă nu merge
     await asyncio.get_running_loop().run_in_executor(None, cam.opened.wait, 15)
     if cam.open_ok is False:
@@ -711,9 +1084,31 @@ async def api_cams_add(body: dict):
             return fail("Nu pot deschide camera laptopului. Pe macOS permite accesul la cameră pentru aplicația din care "
                         "rulezi serverul (Setări › Confidențialitate și securitate › Cameră), apoi încearcă din nou.")
         return fail("Nu pot deschide linkul: verifică adresa și că transmisiunea e pornită.")
-    audit(f"Cameră adăugată: {label} — {ZONES[zone]['name']}", "info")
+    extra = calib_text({k: v for k, v in calib.items()}) or f"suprafață {cam.view_area_m2:g} m²"
+    audit(f"Cameră adăugată: {label} ({cid}) — {ZONES[zone]['name']}; {extra}", "info", actor="operator",
+          cat="camera", cam=cid)
     broadcast(state_msg())
     return {"ok": True, "id": cid}
+
+
+@app.patch("/api/cams/{cid}")
+async def api_cams_patch(cid: str, body: dict):
+    """Calibrare: {"pos"?: [x, y] | null, "heading"?: grade | null, "fov"?: grade, "view_area_m2"?: m²,
+    "zone"?, "label"?, "direction"?, "turb_sens"?, "down_secs"?}. null la pos/heading = înapoi la estimarea din zonă."""
+    cam = CAMERAS.get(cid)
+    if cam is None:
+        return fail("Camera nu există.", 404)
+    try:
+        vals = parse_calib(body)
+    except ValueError as e:
+        return fail(str(e))
+    if not vals:
+        return fail("Nimic de schimbat: pos, heading, fov, view_area_m2, zone, label, direction, turb_sens, down_secs.")
+    apply_calib(cam, vals, by_operator=True)
+    audit(f"Cameră calibrată: {cam.label} ({cid}) — {calib_text(vals)}", "info", actor="operator", cat="camera",
+          cam=cid)
+    broadcast(state_msg())
+    return {"ok": True, "cam": cam_info(cam)}
 
 
 @app.delete("/api/cams/{cid}")
@@ -731,19 +1126,153 @@ async def api_cams_del(cid: str):
             await ws.close(code=4000, reason="camera ștearsă")
         except Exception:
             pass
-    audit(f"Cameră ștearsă: {cam.label}", "info")
+    audit(f"Cameră ștearsă: {cam.label} ({cid}) — {ZONES[cam.zone]['name']}", "info", actor="operator",
+          cat="camera", cam=cid)
     broadcast(state_msg())
     return {"ok": True}
 
 
 @app.post("/api/team/{tid}/{action}")
-def api_team(tid: str, action: str):
+async def api_team(tid: str, action: str):
     return team_action(tid, action)
+
+
+# ---------------- operatorul și incidentele (om în buclă) ----------------
+def get_open(iid):
+    """-> (incident, eroare)"""
+    inc = INCIDENTS.get(iid)
+    if inc is None:
+        return None, fail("Incidentul nu există.", 404)
+    if inc["status"] in CLOSED:
+        return None, fail(f"Incidentul e deja închis ({inc['status']}).", 409)
+    return inc, None
+
+
+@app.post("/api/incidents/{iid}/confirm")
+async def api_inc_confirm(iid: str, request: Request):
+    """Operatorul a văzut imaginile: alertă reală. Dacă nu era nicio echipă liberă, încearcă din nou alocarea."""
+    inc, err = get_open(iid)
+    if err:
+        return err
+    body = await read_body(request)
+    note = str(body.get("note") or "").strip()[:200]
+    if not inc["confirmed"]:
+        inc["confirmed"], inc["t_confirm"] = True, time.time()
+        audit(f"Operator: {inc['type']} {iid} confirmat, alertă reală" + (f" — {note}" if note else ""), "ok", iid,
+              actor="operator", cat="incident", cam=inc["camera"])
+    if inc["status"] == "fără echipă liberă":  # operatorul cere din nou o echipă: și cele care n-au răspuns
+        inc["excluded"].clear()
+        dispatch(inc, actor="operator")
+    broadcast({"t": "incident", "i": public_inc(inc)})
+    return {"ok": True, "incident": public_inc(inc)}
+
+
+@app.post("/api/incidents/{iid}/dismiss")
+async def api_inc_dismiss(iid: str, request: Request):
+    """Fals pozitiv: incidentul se închide, rămâne în istoric, echipa e eliberată. {"reason"?: text}"""
+    inc, err = get_open(iid)
+    if err:
+        return err
+    body = await read_body(request)
+    reason = str(body.get("reason") or "").strip()[:200] or None
+    tid = inc.get("team")
+    close_incident(inc, "fals pozitiv", reason, actor="operator")
+    freed = f"; {TEAMS[tid]['name']} eliberat" if tid else ""
+    audit(f"Operator: {inc['type']} {iid} marcat fals pozitiv" + (f" — {reason}" if reason else "") + freed,
+          "warn", iid, actor="operator", cat="incident", cam=inc["camera"])
+    return {"ok": True, "incident": public_inc(inc)}
+
+
+@app.post("/api/incidents/{iid}/resolve")
+async def api_inc_resolve(iid: str, request: Request):
+    """Operatorul închide cazul ca rezolvat (ex. confirmat prin stație). {"note"?: text}"""
+    inc, err = get_open(iid)
+    if err:
+        return err
+    body = await read_body(request)
+    note = str(body.get("note") or "").strip()[:200] or None
+    close_incident(inc, "rezolvat", note, actor="operator")
+    audit(f"Operator: {iid} închis ca rezolvat — total {fmt_secs(inc['t_close'] - inc['t_detect'])}"
+          + (f" — {note}" if note else ""), "ok", iid, actor="operator", cat="incident", cam=inc["camera"])
+    return {"ok": True, "incident": public_inc(inc)}
+
+
+@app.post("/api/incidents/{iid}/reassign")
+async def api_inc_reassign(iid: str, request: Request):
+    """Altă echipă: {"team": "M2"} o anumită echipă liberă, sau {} = următoarea cea mai apropiată."""
+    inc, err = get_open(iid)
+    if err:
+        return err
+    body = await read_body(request)
+    want = body.get("team")
+    r = dens = None
+    if want is not None:
+        t = TEAMS.get(want)
+        if t is None:
+            return fail(f"Echipa {want} nu există.", 404)
+        if t["status"] != "liber":
+            return fail(f"{t['name']} nu e liberă ({t['status']}).", 409)
+        dens = densities()
+        target, _ = graph.nearest_node(inc["x"], inc["y"], allow_service=True)
+        r = team_route(want, inc, target, dens)
+        if r is None:
+            return fail("Nu există drum până la incident pentru echipa aleasă.", 409)
+        inc["target_node"] = target
+    old = release_team(inc)
+    if old:
+        inc["excluded"].append(old)
+    inc["team"], inc["route"], inc["t_arrive"] = None, None, None  # noua echipă trebuie să ajungă și ea
+    prev = f" (în locul lui {TEAMS[old]['name']})" if old else ""
+    audit(f"Operator: realocare {iid}{prev}", "dispatch", iid, actor="operator", cat="dispecerat")
+    if want is None:
+        dispatch(inc, actor="operator")
+    else:
+        if want in inc["excluded"]:
+            inc["excluded"].remove(want)
+        assign(inc, want, r, dens, (), actor="operator")
+    return {"ok": True, "incident": public_inc(inc)}
+
+
+@app.post("/api/log")
+async def api_log_add(body: dict):
+    """Intrare manuală în jurnal (ex. mesaj radio): {"msg": text, "ref"?: id incident}"""
+    msg = str(body.get("msg") or "").strip()[:500]
+    if not msg:
+        return fail("Mesajul e gol.")
+    ref = body.get("ref")
+    if ref is not None and ref not in INCIDENTS:
+        return fail("Incidentul nu există.", 404)
+    audit(msg, "note", ref, actor="operator", cat="nota")
+    return {"ok": True, "id": AUDIT[-1]["id"]}
+
+
+@app.get("/api/log")
+def api_log(since: int = 0, ref: str | None = None):
+    """Jurnalul complet (sau doar intrările cu id > since / pentru un incident)."""
+    rows = [e for e in AUDIT if e["id"] > since and (ref is None or e["ref"] == ref)]
+    return {"total": len(AUDIT), "entries": rows}
+
+
+@app.get("/api/log.csv")
+def api_log_csv():
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["id", "data", "ora", "mod", "categorie", "cine", "tip", "incident", "camera", "mesaj"])
+    for e in AUDIT:
+        w.writerow([e["id"], time.strftime("%Y-%m-%d", time.localtime(e["ts"])), e["clock"], e["mode"], e["cat"],
+                    e["actor"], e["kind"], e["ref"] or "", e["cam"] or "", e["msg"]])
+    name = time.strftime("jurnal-4seen-%Y%m%d-%H%M.csv")
+    return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/simulate")
 async def api_simulate(body: dict):
+    if MODE == "live":
+        return fail("În modul live nu se creează incidente de test: alertele vin doar din camerele voastre.", 409)
     zid = body.get("zone", "foh")
+    if zid not in ZONES:
+        return fail(f"Zonă necunoscută: {zid}.")
     typ = body.get("type", "CĂDERE")
     typ = {"CADERE": "CĂDERE", "TURBULENTA": "TURBULENȚĂ"}.get(typ, typ)
     x1, y1, x2, y2 = CAM_RECT.get(zid) or (*centroid(ZONES[zid]["poly"]),) * 2
@@ -755,7 +1284,7 @@ async def api_simulate(body: dict):
 
 
 @app.post("/api/rec/{rid}")
-def api_rec(rid: str):
+async def api_rec(rid: str):
     for r in RISK["recs"]:
         if r["id"] == rid:
             t = TEAMS[r["team"]]
@@ -763,49 +1292,73 @@ def api_rec(rid: str):
                 return {"ok": False}
             route = graph.route(t["node"], r["to"], densities())
             t.update({"status": "repoziționare", "route": route, "leg_i": 0, "leg_t": 0.0})
-            audit(f"Aprobat: {r['text']}", "dispatch")
+            audit(f"Operator: aprobat — {r['text']}", "dispatch", actor="operator", cat="dispecerat")
             RISK["recs"] = [x for x in RISK["recs"] if x["id"] != rid]
             return {"ok": True}
     return {"ok": False}
 
 
 @app.post("/api/scenario")
-def api_scenario(body: dict):
+async def api_scenario(body: dict):
+    ch = []
     if "speed" in body:
         SCENARIO["speed"] = float(body["speed"])
+        ch.append(f"viteză ×{SCENARIO['speed']:g}")
     if "t_min" in body:
         SCENARIO["t_min"] = float(body["t_min"])
+        ch.append(f"ora {clock_str(SCENARIO['t_min'])}")
     if "tmax" in body:
         SCENARIO["day"]["tmax"] = float(body["tmax"])
+        ch.append(f"temperatură max {SCENARIO['day']['tmax']:g}°C")
+    if ch:
+        audit("Scenariu demo: " + ", ".join(ch), "info", actor="operator", cat="sistem")
     compute_risk()
     broadcast({"t": "risk", **RISK})
     return {"ok": True}
 
 
 @app.post("/api/cam/{cid}")
-def api_cam(cid: str, body: dict):
+async def api_cam(cid: str, body: dict):
+    """Varianta veche a PATCH /api/cams/{cid} (direction, turb_sens, down_secs)."""
     c = CAMERAS.get(cid)
     if not c:
         return {"ok": False}
-    if "direction" in body:
-        c.direction = body["direction"]
-    if "turb_sens" in body:
-        c.turb_sens = float(body["turb_sens"])
-    if "down_secs" in body:
-        c.down_secs = float(body["down_secs"])
+    try:
+        vals = parse_calib(body)
+    except ValueError as e:
+        return fail(str(e))
+    if vals:
+        apply_calib(c, vals, by_operator=True)
+        audit(f"Cameră reglată: {c.label} ({cid}) — {calib_text(vals)}", "info", actor="operator", cat="camera",
+              cam=cid)
     return {"ok": True}
 
 
 @app.post("/api/reset")
-def api_reset():
-    INCIDENTS.clear()
+async def api_reset(request: Request):
+    """Demo: golește incidentele demo, echipele acasă, scenariul de la început.
+    Live: șterge incidentele live din listă doar cu {"force": true} (jurnalul le păstrează)."""
+    body = await read_body(request)
+    if MODE == "live" and body.get("force") is not True:
+        return fail("În modul live resetul cere confirmare: trimite {\"force\": true}. Jurnalul rămâne.", 409)
+    gone = [iid for iid, i in INCIDENTS.items() if i.get("mode", "demo") == MODE]
+    busy = {i["team"] for i in INCIDENTS.values() if i["id"] not in gone and i["status"] not in CLOSED and i["team"]}
+    for iid in gone:
+        del INCIDENTS[iid]
     for tid, t in TEAMS.items():
+        if tid in busy:  # echipă pe un caz din celălalt mod: rămâne pe el
+            continue
         n = HOME[tid]
         t.update({"status": "liber", "incident": None, "route": None, "node": n, "x": NODES[n][0],
                   "y": NODES[n][1], "leg_i": 0, "leg_t": 0.0})
-    SCENARIO["t_min"], SCENARIO["speed"] = 375.0, 1.0
-    audit("Reset demo", "info")
-    return {"ok": True}
+    if MODE == "demo":
+        SCENARIO["t_min"], SCENARIO["speed"] = 375.0, 1.0
+        audit("Reset demo", "info", actor="operator", cat="sistem")
+    else:
+        audit(f"Reset live: {len(gone)} incidente scoase din listă (rămân în jurnal)", "warn", actor="operator",
+              cat="sistem")
+    broadcast_incidents()
+    return {"ok": True, "removed": len(gone)}
 
 
 @app.get("/snap/{cid}")
@@ -849,13 +1402,26 @@ async def ws_ep(ws: WebSocket):
 
 
 @app.websocket("/ws/cam/{cid}")
-async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = ""):
+async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = "", area: str | None = None,
+                 pos: str | None = None, heading: str | None = None, fov: str | None = None,
+                 dir: str | None = None):
     """Camera telefonului: primește cadre JPEG (binar) și răspunde o dată pe secundă cu ce vede serverul.
+    Calibrare opțională din URL: area (m², implicit 60), pos=x,y, heading, fov, dir (sens contra-flux).
+    La reconectare nu suprascrie ce a schimbat operatorul între timp.
     Refuzurile vin ca {"error": ...} urmat de închidere cu codul 4000 (nu are rost reconectarea)."""
     await ws.accept()
     cam = CAMERAS.get(cid)
     err = None
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", cid):
+    calib = {}
+    q = {k: v for k, v in (("area", area), ("pos", pos), ("heading", heading), ("fov", fov), ("dir", dir))
+         if v not in (None, "")}
+    try:
+        calib = parse_calib(q)
+    except ValueError as e:
+        err = str(e)
+    if err:
+        pass
+    elif not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", cid):
         err = "Id de cameră invalid."
     elif zone not in ZONES:
         err = f"Zonă necunoscută: {zone}."
@@ -869,12 +1435,11 @@ async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = ""):
         return
     label = label.strip()[:40]
     if cam is None:
-        cam = add_live_cam(cid, "push", zone, "phone", label or "Telefon")
-        audit(f"Cameră adăugată: {cam.label} — {ZONES[zone]['name']}", "info")
+        cam = add_live_cam(cid, "push", zone, "phone", label or "Telefon", calib)
+        audit(f"Cameră adăugată: {cam.label} ({cid}) — {ZONES[zone]['name']}; suprafață {cam.view_area_m2:g} m²",
+              "info", actor=cid, cat="camera", cam=cid)
     else:  # același telefon revine (rețea instabilă, pagină reîncărcată)
-        cam.zone = zone
-        if label:
-            cam.label = label
+        apply_calib(cam, {"zone": zone, **({"label": label} if label else {}), **calib}, by_operator=False)
     old = PHONES.get(cid)
     PHONES[cid] = ws
     if old is not None:  # o conexiune mai veche cu același id (alt tab): o închidem
@@ -890,7 +1455,9 @@ async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = ""):
                 await asyncio.sleep(1.0)
                 await ws.send_json({"persons": int(cam.persons), "count": int(cam.crowd_count),
                                     "fps": round(float(cam.fps), 1), "view_fps": round(float(cam.view_fps), 1),
-                                    "status": cam.status})
+                                    "status": cam.status, "density": round(float(cam_density(cam)), 2),
+                                    "area": float(cam.view_area_m2), "warming": time.time() < cam.warm_until,
+                                    "bad_frames": int(cam.bad_frames)})
         except Exception:  # conexiunea s-a închis
             pass
 
@@ -900,8 +1467,13 @@ async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = ""):
             msg = await ws.receive()
             if msg["type"] == "websocket.disconnect":
                 break
-            if msg.get("bytes"):
-                cam.push(msg["bytes"])
+            b = msg.get("bytes")
+            if b:
+                if len(b) > MAX_FRAME_BYTES:  # cadru uriaș: îl ignorăm, nu închidem conexiunea
+                    cam.bad_frames += 1
+                    continue
+                cam.push(b)
+            # mesajele text se ignoră
     except Exception:
         pass
     finally:
@@ -909,7 +1481,8 @@ async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = ""):
         if PHONES.get(cid) is ws:
             del PHONES[cid]
             if CAMERAS.get(cid) is cam:  # păstrăm camera: telefonul se poate reconecta
-                cam.status = "fără semnal"
+                cam.slot.put(None)  # un cadru rămas în așteptare nu mai contează
+                cam._lost()
                 broadcast(state_msg())
 
 
@@ -1084,6 +1657,8 @@ if __name__ == "__main__":
     ap.add_argument("--caption", action="store_true", help="descriere text a alertei (Qwen3-VL-2B, opțional)")
     ap.add_argument("--https-port", type=int, default=None,
                     help="HTTPS pentru camera telefonului (implicit port+1, 0 = fără HTTPS)")
+    ap.add_argument("--live", action="store_true", help="pornește direct în modul live (doar camerele voastre)")
+    ap.add_argument("--jurnal", default=None, help="fișier JSONL în care se adaugă și jurnalul evenimentului")
     a = ap.parse_args()
     PORT = a.port
     OPTS.update(model=a.model, down=a.down, blur=not a.no_blur)
@@ -1126,6 +1701,10 @@ if __name__ == "__main__":
                 time.sleep(1)
             caption.preload()
         threading.Thread(target=preload_caption, daemon=True).start()
+    if a.jurnal:
+        JOURNAL["path"] = os.path.abspath(a.jurnal)
+    if a.live:
+        set_mode("live")
     lan = lan_ip()
     hp = PORT + 1 if a.https_port is None else a.https_port
     cert = ensure_cert(lan) if hp else None

@@ -191,7 +191,7 @@ export class SiteMap {
     for (const [zid, r] of Object.entries(this.nowZones)) {
       const z = this.zoneEls[zid]
       if (!z) continue
-      z.level = r.level
+      z.level = r.level ?? 0
       if (r.dens != null) z.target = this.count(z, r.dens)
     }
     this.paintHeat()

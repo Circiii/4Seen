@@ -24,10 +24,12 @@ export interface Team {
   incident: string | null
   path?: string[] | null
   leg_i?: number
+  /** progresul pe segmentul curent al rutei (0–1), pentru ETA rămas */
+  leg_t?: number
 }
 
 export type IncType = "CĂDERE" | "CONFLICT" | "CONTRA-FLUX" | "TURBULENȚĂ" | "DENSITATE"
-export type IncStatus = "nou" | "alocat" | "în drum" | "la fața locului" | "rezolvat" | "fără echipă liberă"
+export type IncStatus = "nou" | "alocat" | "în drum" | "la fața locului" | "rezolvat" | "fără echipă liberă" | "fals pozitiv" | "anulat"
 
 export interface RouteLeg { a: string; b: string; secs: number; m: number; zone: string | null }
 export interface Route { path: string[]; secs: number; meters: number; crowd_m: number; legs: RouteLeg[] }
@@ -58,6 +60,19 @@ export interface Incident {
   t_accept: number | null
   t_arrive: number | null
   t_resolve: number | null
+  /** false = alertă automată pe care operatorul încă n-a confirmat-o */
+  confirmed?: boolean
+  t_confirm?: number | null
+  t_close?: number | null
+  closed_by?: string | null
+  close_reason?: string | null
+  team_was?: string
+  /** încrederea detectorului, 0–1 (null la incidentele de test) */
+  confidence?: number | null
+  mode?: Mode
+  /** detecții repetate unite în acest incident */
+  hits?: number
+  t_last?: number
   eta?: number
   naive_eta?: number | null
   naive_path?: string[] | null
@@ -79,6 +94,20 @@ export interface CamState {
   density?: number
   /** sensul dominant de mișcare, în grade (0 = dreapta, 90 = jos); null dacă nu se mișcă nimic clar */
   flow?: number | null
+  /** primele secunde după conectare: nu se dau alerte */
+  warming?: boolean
+  /** secunde de la ultimul cadru primit */
+  signal_age?: number | null
+  connected?: boolean | null
+  /** câți m² de teren cuprinde cadrul (pentru densitate) */
+  view_area_m2?: number
+  /** poziția camerei pe hartă (unități de hartă), direcția (grade, 0 = dreapta, în sensul acelor) și unghiul de vedere */
+  pos?: [number, number] | null
+  heading?: number | null
+  fov?: number | null
+  /** true = poziția pusă de operator */
+  placed?: boolean
+  bad_frames?: number
 }
 
 export type Mode = "demo" | "live"
@@ -90,6 +119,8 @@ export interface Kpi {
   assign_to_accept: number | null
   eta_mediu: number | null
   castig_ruta: number | null
+  fals_pozitive?: number
+  confirmate?: number
 }
 
 export interface Scenario {
@@ -100,11 +131,23 @@ export interface Scenario {
 }
 
 export interface RiskZone {
-  lam: number
-  level: 0 | 1 | 2 | 3
+  /** null în Live: riscul vine din ce măsoară camera, nu din model */
+  lam: number | null
+  /** null = fără date (nicio cameră live pe zonă) */
+  level: 0 | 1 | 2 | 3 | null
   top: { f: string; v: number; val: number }[]
-  dens: number
-  people: number
+  dens: number | null
+  people: number | null
+  covered?: boolean
+  cams?: string[]
+  source?: "camera" | "scenariu" | null
+}
+export interface ZoneCoverage {
+  covered: boolean
+  density: number | null
+  people: number | null
+  cams: string[]
+  source: "camera" | "scenariu" | null
 }
 
 export interface Rec {
@@ -131,6 +174,11 @@ export interface Risk {
   steps?: number[]
   recs: Rec[]
   meta: RiskMeta
+  forecast_available?: boolean
+  mode?: Mode
 }
 
-export interface AuditEntry { ts: number; clock: string; msg: string; kind: string; ref?: string | null }
+export interface AuditEntry { ts: number; clock: string; msg: string; kind: string; ref?: string | null; id?: number; actor?: string; cat?: string; mode?: Mode; cam?: string | null }
+
+/** incidentele închise: nu mai cer nimic de la nimeni */
+export const CLOSED: ReadonlySet<IncStatus> = new Set<IncStatus>(["rezolvat", "fals pozitiv", "anulat"])

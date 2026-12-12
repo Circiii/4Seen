@@ -14,6 +14,9 @@ import sys
 import threading
 import time
 
+# un JPEG mic poate declara dimensiuni uriașe: limităm decodarea la ~33 Mpx (implicit OpenCV: 1 Gpx)
+os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(1 << 25))
+
 import cv2
 import numpy as np
 
@@ -42,6 +45,24 @@ DISPLAY_FPS = 15  # maxim pe cameră
 DISPLAY_QUALITY = 75
 HEAD_GROW = 1.3  # capetele se mișcă între două inferențe: pixelăm o zonă cu 30% mai mare
 OVERLAY_MAX_AGE = 1.0  # fără inferență mai nouă de atât, nu mai afișăm (fețele n-ar mai fi acoperite sigur)
+
+# camere live (telefon, webcam, link)
+WARMUP_S = 2.5  # după conectare / revenirea semnalului: fără alerte (urmele și fluxul nu sunt încă stabile)
+STALE_S = 3.0  # telefon: fără cadre valide atâta timp = „fără semnal”
+MIN_SIDE = 32  # cadre mai mici de atât nu se analizează
+
+
+def decode_frame(buf):
+    """JPEG/PNG -> cadru BGR, sau None dacă e gol, stricat, prea mic sau prea mare. Nu aruncă excepții."""
+    try:
+        if not buf or len(buf) < 64:
+            return None
+        f = cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_COLOR)
+    except Exception:
+        return None
+    if f is None or f.ndim != 3 or f.shape[0] < MIN_SIDE or f.shape[1] < MIN_SIDE:
+        return None
+    return f
 
 
 def put_text(img, text, org, scale=0.55, color=(255, 255, 255), thick=1, bg=None):
@@ -107,6 +128,7 @@ class Track:
         self.last_seen = 0.0
         self.box = None
         self.kp = None
+        self.conf = 0.0  # încrederea detectorului în persoană (medie în timp)
         self.state = "ok"
         self.label = ""
 
@@ -180,12 +202,26 @@ class Camera(threading.Thread):
         self._view_last = 0.0
         self._view_dt = 1.0 / DISPLAY_FPS
         self._prev_small = None
+        # robustețe și calitatea alertelor pe imagini reale
+        self.warm_until = 0.0  # până atunci nu emitem alerte (camera abia s-a conectat)
+        self.last_rx = 0.0  # ultimul cadru valid primit
+        self.bad_frames = 0  # cadre stricate sau prea mari, ignorate
+        self.errors = 0  # cadre la care analiza a dat eroare (camera merge mai departe)
+        # unde e camera pe hartă (setat de app.py; None = estimat din zonă)
+        self.pos = None
+        self.heading = None
+        self.fov = None
+        self.patched = set()  # câmpurile setate de operator (reconectarea telefonului nu le suprascrie)
 
     # ---------- utilitare ----------
+    def _armed(self, now):
+        """Alertele sunt permise (nu suntem în primele secunde după conectare)."""
+        return now >= self.warm_until
+
     def _emit(self, typ, state, x, y, detail, tids=(), conf=0.8):
         ev = {"type": typ, "state": state, "camera": self.cam_id, "zone": self.zone,
               "ts": time.time(), "x": float(x), "y": float(y), "detail": detail,
-              "tracks": list(tids), "conf": conf}
+              "tracks": list(tids), "conf": round(float(min(max(conf, 0.0), 1.0)), 2)}
         if state == "start":
             self.active[typ] = time.time()
         try:
@@ -256,17 +292,22 @@ class Camera(threading.Thread):
         self.fight_pairs.clear()
         self.flow_vec = np.zeros(2)
         self.flow_deg = None
+        if self.kind != "demo":  # telefonul poate fi îndreptat acum spre altă scenă: recalibrăm turbulența
+            self.turb_base = None
 
     # ---------- sursa de cadre (fir separat): afișare la fiecare cadru, inferența ia doar cel mai nou ----------
     def _source(self):
-        try:
-            if self.kind == "phone":
-                self._push_source()
-            else:
-                self._cap_source()
-        except Exception as e:  # nu lăsăm camera „live” fără cadre
-            print(f"{self.cam_id}: sursa s-a oprit ({type(e).__name__}: {e})")
-            self._lost()
+        while self.running:
+            try:
+                if self.kind == "phone":
+                    self._push_source()
+                else:
+                    self._cap_source()
+                return
+            except Exception as e:  # nu lăsăm camera fără sursă: semnal pierdut, apoi o luăm de la capăt
+                print(f"{self.cam_id}: sursa a dat eroare ({type(e).__name__}: {e}); repornesc")
+                self._lost()
+                time.sleep(1.0)
 
     def _lost(self):
         if self.status != "fără semnal":
@@ -327,24 +368,46 @@ class Camera(threading.Thread):
                         for _ in range(min(int(-dt * fps), 5)):
                             cap.grab()
                             k += 1
-                self._frame(frame)
+                if frame is None or frame.ndim != 3 or min(frame.shape[:2]) < MIN_SIDE:
+                    self.bad_frames += 1
+                    continue
+                try:
+                    self._frame(frame)
+                except Exception as e:
+                    self.errors += 1
+                    if self.errors <= 3:
+                        print(f"{self.cam_id}: cadru ignorat ({type(e).__name__}: {e})")
             cap.release()
             if self.running:
                 self._lost()
                 time.sleep(1.0)  # reconectare
 
     def _push_source(self):
-        """Telefon: cel mai nou JPEG primit; ~1 s fără cadre = „fără semnal”."""
+        """Telefon: cel mai nou JPEG primit; peste STALE_S fără cadre valide = „fără semnal”.
+        Cadrele stricate se numără și se ignoră; o eroare pe un cadru nu oprește camera."""
+        last = time.time()
         while self.running:
-            item = self.slot.take(1.0)
+            item = self.slot.take(0.5)
             if not self.running:
                 break
+            now = time.time()
             if item is None:
-                self._lost()
+                if now - last > STALE_S:
+                    self._lost()
                 continue
-            frame = cv2.imdecode(np.frombuffer(item, np.uint8), cv2.IMREAD_COLOR)
-            if frame is not None:
+            frame = decode_frame(item)
+            if frame is None:
+                self.bad_frames += 1
+                if now - last > STALE_S:
+                    self._lost()
+                continue
+            last = now
+            try:
                 self._frame(frame)
+            except Exception as e:
+                self.errors += 1
+                if self.errors <= 3:
+                    print(f"{self.cam_id}: cadru ignorat ({type(e).__name__}: {e})")
 
     def _frame(self, frame):
         """Cadru nou: îl dăm inferenței (doar cel mai nou contează) și îl compunem pentru afișare."""
@@ -356,6 +419,7 @@ class Camera(threading.Thread):
         if self._prev_small is not None and cv2.absdiff(self._prev_small, small).mean() > 38:
             self.gen += 1
         self._prev_small = small
+        self.last_rx = time.time()
         if self.status != "live":
             self.status = "live"
         self.infer.put((frame, self.gen))
@@ -374,6 +438,7 @@ class Camera(threading.Thread):
             threading.Thread(target=self._source, daemon=True).start()
         seen_gap, seen_loop = self.gap_n, self.loop_n
         t_last = None
+        first = True
         while self.running:
             item = self.infer.take(1.0)
             if item is None:
@@ -387,17 +452,26 @@ class Camera(threading.Thread):
             seen_gap, seen_loop = self.gap_n, self.loop_n
             self.last_frame = frame
             now = time.time()
-            if serial:
-                with _MODEL_LOCK:
+            if (fresh or first) and self.kind != "demo":  # conectare sau semnal revenit: câteva secunde fără alerte
+                self.warm_until = now + WARMUP_S
+            first = False
+            try:
+                if serial:
+                    with _MODEL_LOCK:
+                        res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
+                                          imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
+                else:
                     res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
                                       imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
-            else:
-                res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
-                                  imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
-            self._process(frame, res, now)
-            self.raw.append((now, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
-            self._violence(now)
-            self.overlay = self._overlay(frame, res, now, gen)
+                self._process(frame, res, now)
+                self.raw.append((now, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
+                self._violence(now)
+                self.overlay = self._overlay(frame, res, now, gen)
+            except Exception as e:  # un cadru ciudat nu oprește analiza camerei
+                self.errors += 1
+                if self.errors <= 3:
+                    print(f"{self.cam_id}: analiză eșuată pe un cadru ({type(e).__name__}: {e})")
+                continue
             if not fresh and t_last is not None:  # după o pauză intervalul nu spune nimic despre fps
                 self.fps = 0.9 * self.fps + 0.1 * (1 / max(now - t_last, 1e-3))
             t_last = now
@@ -410,6 +484,7 @@ class Camera(threading.Thread):
         ids = boxes.id.int().cpu().tolist() if boxes.id is not None else []
         xyxy = boxes.xyxy.cpu().numpy() if len(boxes) else np.zeros((0, 4))
         kps = res.keypoints.data.cpu().numpy() if res.keypoints is not None and len(boxes) else np.zeros((0, 17, 3))
+        confs = boxes.conf.cpu().numpy() if len(boxes) and boxes.conf is not None else np.zeros(len(xyxy))
         self.persons = len(xyxy)
         self.last_xyxy = [tuple(map(float, b)) for b in xyxy]
         self.density = self.persons / max(self.view_area_m2, 1)
@@ -421,6 +496,8 @@ class Camera(threading.Thread):
             x1, y1, x2, y2 = xyxy[i]
             kp = kps[i]
             tr.box, tr.kp, tr.last_seen = (x1, y1, x2, y2), kp, now
+            c = float(confs[i]) if i < len(confs) else 0.5
+            tr.conf = c if tr.conf == 0 else 0.8 * tr.conf + 0.2 * c
             w, h = x2 - x1, y2 - y1
             cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
             tr.cent.append((now, cx, cy))
@@ -469,10 +546,14 @@ class Camera(threading.Thread):
                 down = now - tr.fallen_since
                 tr.state = "CĂDERE" if down >= 0.6 else tr.state
                 tr.label = f"la sol {down:.0f} s"
-                if down >= self.down_secs and not tr.fall_alerted:
+                if down >= self.down_secs and not tr.fall_alerted and self._armed(now):
                     tr.fall_alerted = True
                     kind = "cădere bruscă, nu se ridică" if getattr(tr, "sudden", False) else "persoană la sol, nu se ridică"
-                    self._emit("CĂDERE", "start", cx / W, cy / H, f"{kind} ({down:.0f}s)", [tid], 0.85)
+                    # scor 0–1: persoană sigură × cât de constant a stat culcată × cât de bine se văd umerii și șoldurile
+                    torso = float(np.mean([kp[j][2] for j in (5, 6, 11, 12)]))
+                    lying_frac = sum(tr.lying_hist) / max(len(tr.lying_hist), 1)
+                    conf = (max(tr.conf, 0.01) * max(lying_frac, 0.01) * max(torso, 0.01)) ** (1 / 3)
+                    self._emit("CĂDERE", "start", cx / W, cy / H, f"{kind} ({down:.0f}s)", [tid], conf)
             elif upright_s:
                 if tr.fall_alerted:
                     self._emit("CĂDERE", "end", cx / W, cy / H, "s-a ridicat", [tid])
@@ -513,11 +594,13 @@ class Camera(threading.Thread):
             tr.state, tr.label = "CONTRA-FLUX", "contrasens"
         if tr.cf_score <= 0.05 and tr.state == "CONTRA-FLUX":
             tr.state, tr.label = "ok", ""
-        if tr.cf_score > 1.8 and now - tr.cf_alert_t > 20:
+        if tr.cf_score > 1.8 and now - tr.cf_alert_t > 20 and self._armed(now):
             tr.cf_alert_t = now
             cx, cy = old[-1][1], old[-1][2]
+            # scor 0–1: cât de opus fluxului merge × persoană sigură; plafonat (euristica are multe alarme false)
+            conf = 0.75 * min(1.0, 0.5 + 0.5 * max(0.0, -cos)) * math.sqrt(max(tr.conf, 0.01))
             self._emit("CONTRA-FLUX", "start", cx / W, cy / H, "persoană în contrasens față de fluxul mulțimii",
-                       [tr.id], 0.7)
+                       [tr.id], conf)
 
     def _limb_speed(self, tr, now):
         """viteza maximă a încheieturilor/gleznelor în ultimele 0.4 s, în înălțimi de corp/s"""
@@ -570,11 +653,13 @@ class Camera(threading.Thread):
                     for t in (a, b):
                         if t.state in ("ok", "CONFLICT"):
                             t.state, t.label = "CONFLICT", "conflict?"
-                if s > 1.4 and now - self.fight_alert_t.get(key, 0) > 20:
+                if s > 1.4 and now - self.fight_alert_t.get(key, 0) > 20 and self._armed(now):
                     self.fight_alert_t[key] = now
                     mx, my = (ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2
+                    # scor 0–1: câte lovituri s-au adunat (max 3) × persoane sigure; plafonat, euristica e slabă
+                    conf = 0.8 * min(1.0, s / 3.0) * math.sqrt(max(min(a.conf, b.conf), 0.01))
                     self._emit("CONFLICT", "start", mx / W, my / H, "două persoane: lovituri repetate, contact fizic",
-                               [a.id, b.id], 0.75)
+                               [a.id, b.id], conf)
         for key in list(self.fight_pairs):
             if key not in active_pairs:
                 self.fight_pairs[key] = max(0.0, self.fight_pairs[key] - 2 * dtf)
@@ -621,7 +706,8 @@ class Camera(threading.Thread):
                 few = self.persons <= 6
                 # și o lovitură văzută pe schelet: fără ea, săriturile din fața scenei arată ca o bătaie
                 strike = any(v > 0.15 for v in self.fight_pairs.values())
-                if self.vp_hits >= 2 and close and few and strike and time.time() - self.vp_alert_t > 20:
+                if self.vp_hits >= 2 and close and few and strike and time.time() - self.vp_alert_t > 20 \
+                        and self._armed(time.time()):
                     self.vp_alert_t = time.time()
                     W, H = self.frame_wh if hasattr(self, "frame_wh") else (1, 1)
                     mx, my = close[1] / max(W, 1), close[2] / max(H, 1)
@@ -699,11 +785,13 @@ class Camera(threading.Thread):
             self.turb_hot += 1 / max(self.fps, 5)
         else:
             self.turb_hot = max(0.0, self.turb_hot - 0.5 / max(self.fps, 5))
-        if self.turb_hot > 3.0 and now - self.turb_alert_t > 45:
+        if self.turb_hot > 3.0 and now - self.turb_alert_t > 45 and self._armed(now):
             self.turb_alert_t = now
             iy, ix = np.unravel_index(np.argmax(pressure), pressure.shape)
+            # scor 0–1: de câte ori e peste prag (×2 prag = 1)
+            conf = min(1.0, self.turb_index / (2 * max(self.turb_sens, 1e-3)))
             self._emit("TURBULENȚĂ", "start", (ix + 0.5) / gw, (iy + 0.5) / gh,
-                       f"mișcare haotică în mulțime (×{self.turb_index:.1f} față de normal)", [], 0.6)
+                       f"mișcare haotică în mulțime (×{self.turb_index:.1f} față de normal)", [], conf)
 
     # ---------- afișare ----------
     def _overlay(self, frame, res, now, gen):

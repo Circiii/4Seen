@@ -143,7 +143,7 @@ Robustețe: un telefon care nu mai trimite cadre valide 3 s devine „fără sem
 
 Aplicația din `web/` e scrisă în React + TypeScript + Tailwind + shadcn/ui, construită cu Vite. Harta folosește MapLibre GL (react-map-gl), cu imagini din satelit Esri; iconițele sunt Phosphor, cifrele animate NumberFlow, animațiile Motion, fontul Figtree. Tab-urile animate și cardul de sticlă de pe hartă pornesc de la componente publice de pe 21st.dev (Animated Tabs, Glass Card).
 
-Semnul 4seen (`web/src/components/logo.tsx`, și ca favicon) e un cerc subțire cu cifra 4 desenată dintr-o linie: bara lui 4 trece de tijă și merge până la cerc, ca linia prognozei care ajunge la orizont.
+Semnul 4seen (`web/src/components/logo.tsx`, și ca favicon) e un cerc subțire cu o curbă și un punct: curba e valul mării și vârful mulțimii din grafic, iar punctul de deasupra e momentul prevăzut, înainte să vină vârful. Împreună se citesc și ca un om cu brațele deschise.
 
 Harta din satelit ocupă tot ecranul, iar peste ea stau carduri de sticlă:
 - Bara de sus: „Hartă live”, „Camere” (toate camerele pe tot ecranul), „Echipe”, „Prognoză”, „Jurnal”. În dreapta: ora și modul, telefonul echipei M1 (cod QR), clopoțelul cu alertele deschise și meniul operatorului (viteza ceasului, „Resetează demo”).

@@ -1,0 +1,87 @@
+/* VEGHE — fundația vizuală comună (centru de comandă + telefon).
+   Limbaj vizual: noapte verzuie, un singur accent verde, Inter îngroșat, pastile translucide.
+   Scara de raze: 999px (pastile, butoane) · 20px (carduri) · 12px (media). Font Inter (OFL), servit local. */
+@font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url(/static/fonts/inter-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Inter;font-weight:400 800;font-display:swap;src:url(/static/fonts/inter.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{
+  --bg:#0e110f; --bg2:#151816; --cell:#1c211d; --line:#2f3530;
+  --ink:#f4f6f0; --mut:rgba(227,233,222,.62); --dim:rgba(227,233,222,.38);
+  --acc:#30d158; --grn:#30d158; --acc-ink:#0e110f;
+  --red:#ff453a; --amb:#ff9f0a;
+  --glass:rgba(21,24,22,.86); --glass2:rgba(28,33,29,.94);
+  --r-pill:999px; --r-lg:20px; --r-md:12px; --r-sm:12px;
+  --shadow:inset 0 1px 0 rgba(244,246,240,.07),0 10px 30px -14px rgba(0,0,0,.6);
+  --ease:cubic-bezier(.16,1,.3,1);
+  --font:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:400 14px/1.4 var(--font);letter-spacing:-.011em;overflow:hidden}
+button{font:600 14px var(--font);letter-spacing:-.011em;color:var(--ink);border:0;cursor:pointer;background:none}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.glass{background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:var(--shadow)}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.hidden{display:none!important}
+
+/* ---------- harta ---------- */
+.sea{fill:url(#vgSea)}
+.beach{fill:#15140e}
+.foam{fill:none;stroke:rgba(244,246,240,.2);stroke-width:1.3}
+.surf{fill:none;stroke:#7fb4c8;stroke-opacity:.12;stroke-width:1;animation:surf 7s ease-in-out infinite}
+.surf.s2{stroke-opacity:.08;animation-delay:-2.3s}.surf.s3{stroke-opacity:.05;animation-delay:-4.6s}
+@keyframes surf{50%{transform:translate(14px,2.5px)}}
+.sealabel{font:italic 500 8px var(--font);fill:#7fb4c8;fill-opacity:.55;letter-spacing:3.5px}
+.grid{stroke:rgba(244,246,240,.03);stroke-width:.6}
+.fence{fill:rgba(244,246,240,.012);stroke:rgba(244,246,240,.2);stroke-width:1;stroke-dasharray:.1 4;stroke-linecap:round}
+.road{stroke:#181d19;stroke-width:13;stroke-linecap:round}
+.roadmid{stroke:rgba(244,246,240,.09);stroke-width:.8;stroke-dasharray:8 10}
+.lot{fill:#121613;stroke:rgba(244,246,240,.07)}
+.lotline{stroke:rgba(244,246,240,.07);stroke-width:.8}
+.maplabel{font:500 7px var(--font);fill:var(--ink);fill-opacity:.38}
+.scale{stroke:rgba(244,246,240,.5);stroke-width:1;fill:none}
+.svc{stroke:rgba(244,246,240,.065);stroke-width:6;stroke-linecap:round}
+.heat{filter:url(#vgBlur);transition:fill .9s ease,opacity .9s ease;opacity:0}
+.heat.l3{animation:hpulse 2.4s ease-in-out infinite}
+@keyframes hpulse{50%{opacity:.38}}
+.zone{fill:rgba(244,246,240,.025);stroke:rgba(244,246,240,.17);stroke-width:1;stroke-linejoin:round;transition:stroke .9s}
+.zlabel{font:600 9px var(--font);fill:var(--ink);fill-opacity:.9;pointer-events:none;letter-spacing:-.15px;paint-order:stroke;stroke:#0e110f;stroke-width:3px;stroke-opacity:.7;stroke-linejoin:round}
+.zval{font:600 7.5px var(--font);pointer-events:none;paint-order:stroke;stroke:#0e110f;stroke-width:3px;stroke-opacity:.7;stroke-linejoin:round}
+.crowd{fill:none;stroke-linecap:round;stroke-width:2.7}
+.crowd.l0,.crowd.l1{stroke:#e9eee4;stroke-opacity:.5}
+.crowd.l2{stroke:#ffb340;stroke-opacity:.72}
+.crowd.l3{stroke:#ff6a5c;stroke-opacity:.85}
+.stage{fill:#1c221e;stroke:rgba(244,246,240,.3);stroke-width:1}
+.stagelabel{font:700 7px var(--font);fill:var(--ink);fill-opacity:.8;letter-spacing:1.6px}
+.beam{animation:beam 5s ease-in-out infinite}.beam.b2{animation-delay:-2s}
+@keyframes beam{50%{opacity:.5}}
+.cone{fill:rgba(244,246,240,.03);stroke:rgba(244,246,240,.16);stroke-width:.8;stroke-linejoin:round;transition:fill .4s,stroke .4s}
+.cam.alert .cone{fill:rgba(255,69,58,.16);stroke:var(--red);animation:calert 1.2s ease-in-out infinite}
+@keyframes calert{50%{fill:rgba(255,69,58,.05)}}
+.cam.off{opacity:.35}
+.camdot{fill:var(--ink)}
+.cam.alert .camdot{fill:var(--red)}
+.camtag rect{fill:#0e110f;fill-opacity:.85;stroke:rgba(244,246,240,.28);stroke-width:.6}
+.camtag text{font:700 5.8px var(--font);fill:var(--ink);letter-spacing:.3px}
+.cam.alert .camtag rect{stroke:var(--red);fill:var(--red);fill-opacity:1}
+.medpt{fill:#0e110f;stroke:var(--acc);stroke-width:1.2}
+.medx{stroke:var(--acc);stroke-width:2;stroke-linecap:round}
+.gate{stroke:rgba(244,246,240,.6);stroke-width:2.5;stroke-linecap:round}
+.nlabel{font:500 7px var(--font);fill:var(--ink);fill-opacity:.5}
+.team{transition:transform .25s linear}
+.team .ring{fill:#151816;stroke:rgba(244,246,240,.7);stroke-width:1.4;transition:fill .3s,stroke .3s}
+.team .tid{font:700 6.6px var(--font);fill:var(--ink);letter-spacing:0}
+.team.busy .ring{fill:var(--acc);stroke:var(--acc)}
+.team.busy .tid{fill:var(--acc-ink)}
+.team .halo{fill:none;stroke:var(--acc);stroke-width:1.6;opacity:0}
+.team.hl .halo{animation:halo 1.8s ease-out infinite}
+@keyframes halo{0%{r:9;opacity:.8}100%{r:26;opacity:0}}
+.inc .pulse{fill:none;stroke-width:1.6;animation:ipulse 1.8s ease-out infinite}
+.inc .pulse.p2{animation-delay:.9s}
+@keyframes ipulse{0%{r:6;opacity:.9}100%{r:40;opacity:0}}
+.inc .aim{fill:none;stroke-width:1;stroke-dasharray:3 3.3;animation:spin 8s linear infinite;transform-box:fill-box;transform-origin:center}
+@keyframes spin{to{transform:rotate(360deg)}}
+.route{fill:none;stroke:var(--acc);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.route-glow{fill:none;stroke:var(--acc);stroke-width:11;stroke-opacity:.18;stroke-linecap:round;stroke-linejoin:round}
+.route-flow{fill:none;stroke:#0e110f;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:.1 9;animation:flow .9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-18.2}}
+.route.naive{stroke:var(--red);stroke-width:1.6;stroke-dasharray:2 5;opacity:.8}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -31,7 +31,7 @@ Se pregătește înainte, nu pe scenă.
    - Android: „Avansat” → „Continuă la …”.
 5. **Pornirea camerei.** Alegeți zona și apăsați „Pornește camera”, apoi permiteți accesul la cameră.
    - Pentru altă zonă sau altă distanță față de mulțime folosiți „Adaugă cameră”: zona, „Cât cuprinde cadrul” (aproape / mediu / departe) și sursa. Densitatea se calculează din suprafața aleasă.
-   - Țineți telefonul orizontal. Pe vertical nu trimite nimic.
+   - Țineți telefonul orizontal. Pe vertical nu trimite nimic. Merge și cu rotirea ecranului blocată: senzorul vede că telefonul e culcat și îndreaptă imaginea. Pe iPhone, la „Pornește camera” permiteți „Mișcare și orientare”; dacă o refuzați, deblocați rotirea sau apăsați „Trimite vertical”.
    - Puneți telefonul sus și nemișcat (pe un trepied sau sprijinit), cu sala în cadru.
 6. **Verificare.** Camera apare pe hartă cu unghiul de vedere, iar zona ei se colorează după densitate. Click pe ea deschide în dreapta imaginea live, oamenii din cadru, densitatea și turbulența.
    - Contrasensul e oprit pe camerele live (dă alarme false când telefonul se mișcă). Pozițiile echipelor sunt simulate.

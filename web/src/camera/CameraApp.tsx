@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { RotateCw } from "lucide-react"
+import { DeviceRotateIcon } from "@phosphor-icons/react"
 import { Wordmark } from "@/components/wordmark"
 
 /** Telefonul ca și cameră: trimite cadre JPEG pe WebSocket la laptop, prin Wi-Fi, ~15 pe secundă. */
@@ -9,6 +9,25 @@ const WIDTH = 720 // detectorul lucrează oricum la 640 px; cadre mai mici = mai
 const MAX_BUFFER = 200_000 // dacă rețeaua nu ține pasul, sărim cadre în loc să adunăm întârziere
 
 type Phase = "start" | "live" | "error"
+/** cum stă telefonul fizic, după senzorul de orientare: vertical, rotit spre stânga (ccw) sau spre dreapta (cw) */
+type Tilt = "unknown" | "portrait" | "ccw" | "cw"
+
+/**
+ * Direcția „sus” în coordonatele ecranului, din unghiurile beta/gamma (convenția ZXY din standard).
+ * Merge și când rotirea ecranului e blocată: atunci pagina rămâne verticală, dar senzorul vede că telefonul e culcat.
+ */
+function tiltFrom(beta: number, gamma: number, prev: Tilt): Tilt {
+  const b = (beta * Math.PI) / 180
+  const g = (gamma * Math.PI) / 180
+  const ux = -Math.sin(g) * Math.cos(b) // > 0: marginea dreaptă a ecranului e sus, telefonul e rotit spre stânga
+  const uy = Math.sin(b) // > 0: partea de sus a telefonului e sus
+  const ax = Math.abs(ux)
+  const ay = Math.abs(uy)
+  if (ax < 0.45 && ay < 0.45) return prev === "unknown" ? "portrait" : prev // aproape orizontal pe masă: păstrăm starea
+  const side: Tilt = ux > 0 ? "ccw" : "cw"
+  if (prev === "ccw" || prev === "cw") return ay > ax + 0.2 ? "portrait" : side
+  return ax > ay + 0.2 ? side : "portrait"
+}
 interface Stats {
   persons: number
   count: number
@@ -39,6 +58,11 @@ export function CameraApp() {
   const [connected, setConnected] = useState(false)
   // doar orizontal: cadru mai larg, se văd mai mulți oameni, la fel ca o cameră de supraveghere
   const [portrait, setPortrait] = useState(() => matchMedia("(orientation: portrait)").matches)
+  const [tilt, setTiltState] = useState<Tilt>("unknown")
+  const tiltRef = useRef<Tilt>("unknown")
+  // fără senzor (permisiune refuzată) și cu rotirea blocată, utilizatorul poate trimite și vertical
+  const [force, setForce] = useState(false)
+  const forceRef = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const stopRef = useRef<() => void>(() => {})
   const [id] = useState(camId)
@@ -51,13 +75,28 @@ export function CameraApp() {
     const mq = matchMedia("(orientation: portrait)")
     const on = () => setPortrait(mq.matches)
     mq.addEventListener("change", on)
+    const onTilt = (e: DeviceOrientationEvent) => {
+      if (e.beta == null || e.gamma == null) return // laptop sau senzor lipsă
+      const t = tiltFrom(e.beta, e.gamma, tiltRef.current)
+      if (t !== tiltRef.current) {
+        tiltRef.current = t
+        setTiltState(t)
+      }
+    }
+    window.addEventListener("deviceorientation", onTilt)
     return () => {
       mq.removeEventListener("change", on)
+      window.removeEventListener("deviceorientation", onTilt)
       stopRef.current()
     }
   }, [])
 
   async function start() {
+    // iPhone: senzorul de orientare cere permisiune, și doar dintr-o apăsare; o cerem înainte de orice await
+    const DOE = (typeof DeviceOrientationEvent !== "undefined" ? DeviceOrientationEvent : undefined) as
+      | { requestPermission?: () => Promise<string> }
+      | undefined
+    DOE?.requestPermission?.().catch(() => {})
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setError("Camera merge doar pe o pagină https. Deschideți linkul https:// din aplicație (codul QR din „Adaugă cameră”).")
       setPhase("error")
@@ -75,9 +114,11 @@ export function CameraApp() {
       return
     }
     // Android: ecran complet și blocat pe orizontal; iPhone nu permite blocarea, acolo rămâne mesajul de rotire
+    // nu așteptăm la nesfârșit: unele browsere lasă cererile astea fără răspuns, iar camera trebuie să pornească oricum
     try {
-      await document.documentElement.requestFullscreen?.({ navigationUI: "hide" })
-      await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape")
+      const fs = document.documentElement.requestFullscreen?.({ navigationUI: "hide" })
+      if (fs) await Promise.race([fs.catch(() => {}), new Promise((r) => setTimeout(r, 1200))])
+      ;(screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape").catch(() => {})
     } catch {
       // nesuportat: nu e o problemă
     }
@@ -142,14 +183,29 @@ export function CameraApp() {
 
     const tick = setInterval(() => {
       if (!ws || ws.readyState !== WebSocket.OPEN || busy || ws.bufferedAmount > MAX_BUFFER) return
-      if (vertical.matches) return // vertical: nu trimitem, așteptăm rotirea
+      // senzorul are întâietate; fără el ne luăm după orientarea paginii
+      const t = tiltRef.current
+      const upright = t === "unknown" ? !vertical.matches : t !== "portrait"
+      if (!upright && !forceRef.current) return // vertical: nu trimitem, așteptăm rotirea
       const vw = video.videoWidth
       const vh = video.videoHeight
       if (!vw || !vh) return
       const s = Math.min(1, WIDTH / Math.max(vw, vh))
-      canvas.width = Math.round(vw * s)
-      canvas.height = Math.round(vh * s)
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const w = Math.round(vw * s)
+      const h = Math.round(vh * s)
+      // rotirea ecranului blocată: telefonul e culcat, dar camera dă cadre verticale cu imaginea pe o parte; le îndreptăm
+      const turn = (t === "ccw" || t === "cw") && vh > vw ? t : null
+      canvas.width = turn ? h : w
+      canvas.height = turn ? w : h
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      if (turn === "ccw") {
+        ctx.translate(0, canvas.height)
+        ctx.rotate(-Math.PI / 2)
+      } else if (turn === "cw") {
+        ctx.translate(canvas.width, 0)
+        ctx.rotate(Math.PI / 2)
+      }
+      ctx.drawImage(video, 0, 0, w, h)
       busy = true
       canvas.toBlob(
         (b) => {
@@ -225,8 +281,8 @@ export function CameraApp() {
             </select>
             {phase === "error" && <p className="mt-4 text-[14px] leading-snug text-crit">{error}</p>}
             <p className="mt-4 flex items-start gap-2 text-[14px] leading-snug text-ink-2">
-              <RotateCw className="mt-0.5 size-4 shrink-0 text-go" aria-hidden />
-              Țineți telefonul orizontal, nemișcat și cât mai sus, cu mulțimea în cadru.
+              <DeviceRotateIcon className="mt-0.5 size-4 shrink-0 text-go" aria-hidden />
+              Țineți telefonul orizontal, nemișcat și cât mai sus, cu mulțimea în cadru. Merge și cu rotirea ecranului blocată.
             </p>
             <button onClick={start} className="mt-4 h-16 w-full rounded-[12px] bg-go text-[18px] font-bold text-black active:bg-go/80">
               Pornește camera
@@ -263,13 +319,29 @@ export function CameraApp() {
             Oprește
           </button>
 
-          {portrait && (
+          {!force && (tilt === "unknown" ? portrait : tilt === "portrait") && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/85 px-8 text-center">
-              <RotateCw className="size-14 text-go" aria-hidden />
+              <DeviceRotateIcon className="size-14 text-go" aria-hidden />
               <h2 className="team-title text-[44px] leading-[0.9]">Întoarceți telefonul orizontal</h2>
               <p className="text-[15px] leading-snug text-ink-2">
                 Imaginea pleacă doar pe orizontală: cadrul e mai larg și se văd mai mulți oameni. Până atunci nu se trimite nimic.
               </p>
+              {tilt === "unknown" && (
+                <>
+                  <p className="text-[13px] leading-snug text-ink-3">
+                    Dacă ecranul nu se rotește, deblocați rotirea din Centrul de control sau trimiteți imaginea verticală.
+                  </p>
+                  <button
+                    onClick={() => {
+                      forceRef.current = true
+                      setForce(true)
+                    }}
+                    className="h-11 rounded-[10px] border border-edge-2 bg-black/70 px-5 text-[15px] font-semibold active:bg-s2"
+                  >
+                    Trimite vertical
+                  </button>
+                </>
+              )}
             </div>
           )}
         </>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>VEGHE · Centru de comandă</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="cc">
+<svg id="map" role="img" aria-label="Harta amplasamentului"></svg>
+
+<header class="top">
+  <div class="brand glass"><i class="dot" id="conn"></i><b>VEGHE</b><span id="connTxt">demo · schemă orientativă</span></div>
+  <div class="stats glass">
+    <div class="stat"><b id="fclock" class="num">--:--</b><span>ora festivalului</span></div>
+    <div class="seg" id="speed" role="group" aria-label="Viteza ceasului"><button data-sp="1" class="on">1×</button><button data-sp="20">20×</button><button data-sp="60">60×</button></div>
+    <div class="stat"><b id="temp" class="num">--°</b></div>
+    <div class="stat"><b id="kActive" class="num">0</b><span>active</span></div>
+    <div class="stat"><b id="kAssign" class="num">–</b><span>până la echipă</span></div>
+  </div>
+  <nav class="actions">
+    <button class="pill glass" id="btnSim">Incident de test</button>
+    <button class="pill glass" id="btnLog">Jurnal</button>
+    <button class="pill glass" id="btnReset">Reset</button>
+  </nav>
+</header>
+
+<aside class="left" id="cams" aria-label="Camere"></aside>
+
+<aside class="right" aria-label="Incidente">
+  <div id="focus"></div>
+  <div id="others"></div>
+</aside>
+
+<section class="dock glass" aria-label="Prognoză">
+  <div class="fc">
+    <div class="fc-head"><b id="fcZone">–</b><span id="fcPeak" class="peak"></span></div>
+    <svg id="spark" viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="chips" id="why"></div>
+  </div>
+  <div class="rec" id="rec"></div>
+</section>
+
+<div class="phone glass">
+  <img id="qr" alt="Cod QR pentru telefonul echipei" width="64" height="64">
+  <div><b>Telefonul echipei</b><span id="phoneUrl"></span></div>
+</div>
+
+<div class="menu glass hidden" id="simMenu"></div>
+<aside class="drawer glass hidden" id="log" aria-label="Jurnal">
+  <div class="drawer-head"><b>Jurnal</b><button class="pill ghost" id="logClose">Închide</button></div>
+  <div id="meta" class="meta"></div>
+  <div id="audit"></div>
+</aside>
+
+<script src="/static/map.js"></script>
+<script src="/static/cc.js"></script>
+</body>
+</html>

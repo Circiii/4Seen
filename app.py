@@ -928,10 +928,11 @@ def _wake_viewers(cid):
 
 
 @app.websocket("/ws/view/{cid}")
-async def ws_view(ws: WebSocket, cid: str):
-    """Imaginea camerei: fiecare cadru nou de afișat (JPEG) ca mesaj binar, imediat ce există.
-    Un client lent primește direct cel mai nou cadru (nu se adună coadă). Cameră necunoscută sau
-    ștearsă: închidere cu codul 4004."""
+async def ws_view(ws: WebSocket, cid: str, ack: int = 0):
+    """Imaginea camerei: fiecare cadru nou de afișat (JPEG) ca mesaj binar, imediat ce există; după o
+    așteptare trimitem direct cel mai nou cadru, nu pe cele sărite. Cameră necunoscută sau ștearsă: cod 4004.
+    Cu ?ack=1 (recomandat): după fiecare cadru așteptăm un mesaj de la client („gata”) înainte de următorul,
+    deci un client lent nu adună cadre nici în rețea, nici în browser."""
     await ws.accept()
     cam = CAMERAS.get(cid)
     if cam is None:
@@ -939,18 +940,21 @@ async def ws_view(ws: WebSocket, cid: str):
         return
     ev = asyncio.Event()
     VIEWERS.setdefault(cid, set()).add(ev)
+    ready = {"ok": True}
 
-    async def until_closed():  # mesajele clientului nu contează, doar închiderea
+    async def listen():  # orice mesaj de la client = gata pentru următorul cadru
         while (await ws.receive())["type"] != "websocket.disconnect":
-            pass
+            ready["ok"] = True
+            ev.set()
 
-    closed = asyncio.ensure_future(until_closed())
+    closed = asyncio.ensure_future(listen())
     last = 0
     try:
         while not closed.done() and CAMERAS.get(cid) is cam:
             seq, jpg = cam.view()
-            if seq != last and jpg is not None:
+            if seq != last and jpg is not None and (ready["ok"] or not ack):
                 last = seq
+                ready["ok"] = False
                 await ws.send_bytes(jpg)  # așteaptă dacă bufferul de trimitere e plin, apoi luăm cel mai nou
                 continue
             ev.clear()

@@ -105,9 +105,10 @@ export function CamFeed({ id, box, alert }: { id: string; box: { left: number; t
 }
 
 /**
- * Imaginea live. Serverul împinge fiecare cadru pe /ws/view/{id} imediat ce există (cu detecțiile ultimei analize
- * desenate peste), iar noi îl desenăm pe un canvas: decodare în afara firului principal, fără pâlpâire.
- * Dacă serverul nu are /ws/view, cerem cadre pe rând de la /snap.
+ * Imaginea live. Serverul trimite pe /ws/view/{id}?ack=1 cel mai nou cadru (cu detecțiile ultimei analize desenate
+ * peste) și așteaptă confirmarea noastră înainte de următorul: un singur cadru pe drum, deci nu se adună întârziere.
+ * Confirmăm imediat ce cadrul a sosit, iar decodarea merge în paralel cu următorul transfer; dacă decodarea rămâne în
+ * urmă, desenăm doar cel mai nou cadru. Dacă serverul nu are /ws/view, cerem cadre de la /snap.
  */
 export function LiveImg({ id, alt, className }: { id: string; alt: string; className: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
@@ -115,16 +116,25 @@ export function LiveImg({ id, alt, className }: { id: string; alt: string; class
     let alive = true
     let ws: WebSocket | null = null
     let fails = 0
-    let pending = false
+    let busy = false
     let next: Blob | null = null
 
-    const draw = async (b: Blob) => {
-      // desenăm doar cel mai nou cadru; dacă vin mai repede decât le decodăm, le sărim pe cele vechi
-      if (pending) {
-        next = b
+    const show = async (b: Blob) => {
+      if (busy) {
+        next = b // îl desenăm după cel curent; cele dintre ele se sar
         return
       }
-      pending = true
+      busy = true
+      await draw(b)
+      busy = false
+      if (next) {
+        const n = next
+        next = null
+        show(n)
+      }
+    }
+
+    const draw = async (b: Blob) => {
       try {
         const bmp = await createImageBitmap(b)
         const c = ref.current
@@ -138,12 +148,6 @@ export function LiveImg({ id, alt, className }: { id: string; alt: string; class
         bmp.close()
       } catch {
         // cadru stricat: îl ignorăm
-      }
-      pending = false
-      if (next) {
-        const n = next
-        next = null
-        draw(n)
       }
     }
 
@@ -163,18 +167,23 @@ export function LiveImg({ id, alt, className }: { id: string; alt: string; class
     const open = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws"
       let got = false
-      ws = new WebSocket(`${proto}://${location.host}/ws/view/${id}`)
-      ws.binaryType = "blob"
-      ws.onmessage = (m) => {
+      const sock = new WebSocket(`${proto}://${location.host}/ws/view/${id}?ack=1`)
+      ws = sock
+      sock.binaryType = "blob"
+      sock.onmessage = (m) => {
         got = true
         fails = 0
-        if (m.data instanceof Blob) draw(m.data)
+        if (sock.readyState === WebSocket.OPEN) sock.send("ok")
+        if (m.data instanceof Blob) show(m.data)
       }
-      ws.onclose = (e) => {
+      sock.onclose = (e) => {
         if (!alive) return
-        if (e.code === 4004) return // camera nu mai există
+        if (e.code === 4004) {
+          setTimeout(open, 2000) // camera încă nu are imagine sau a fost scoasă
+          return
+        }
         if (!got) fails++
-        if (fails >= 2) poll() // server fără /ws/view
+        if (fails >= 3) poll() // server fără /ws/view
         else setTimeout(open, 800)
       }
     }

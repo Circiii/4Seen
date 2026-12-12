@@ -178,6 +178,7 @@ class Camera(threading.Thread):
         self.on_view = None  # apelat după fiecare cadru de afișat nou (app.py trimite cadrul la /ws/view)
         self._view_due = 0.0
         self._view_last = 0.0
+        self._view_dt = 1.0 / DISPLAY_FPS
         self._prev_small = None
 
     # ---------- utilitare ----------
@@ -372,7 +373,7 @@ class Camera(threading.Thread):
         if self.kind == "demo":  # clipul pornește când modelul e gata
             threading.Thread(target=self._source, daemon=True).start()
         seen_gap, seen_loop = self.gap_n, self.loop_n
-        t_last = time.time()
+        t_last = None
         while self.running:
             item = self.infer.take(1.0)
             if item is None:
@@ -397,7 +398,7 @@ class Camera(threading.Thread):
             self.raw.append((now, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
             self._violence(now)
             self.overlay = self._overlay(frame, res, now, gen)
-            if not fresh:  # după o pauză intervalul nu spune nimic despre fps
+            if not fresh and t_last is not None:  # după o pauză intervalul nu spune nimic despre fps
                 self.fps = 0.9 * self.fps + 0.1 * (1 / max(now - t_last, 1e-3))
             t_last = now
 
@@ -764,8 +765,9 @@ class Camera(threading.Thread):
             self.ring.append((now, j))
             while self.ring and now - self.ring[0][0] > self.ring_secs:
                 self.ring.popleft()
-        if self._view_last:
-            self.view_fps = 0.9 * self.view_fps + 0.1 * (1 / max(now - self._view_last, 1e-3))
+        if self._view_last and now - self._view_last < 1.0:  # media intervalului (media lui 1/dt umflă valoarea)
+            self._view_dt = 0.9 * self._view_dt + 0.1 * (now - self._view_last)
+            self.view_fps = 1 / max(self._view_dt, 1e-3)
         self._view_last = now
         if self.on_view is not None:
             self.on_view()

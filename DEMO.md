@@ -18,6 +18,26 @@
 4. Închideți panoul „Jurnal”, dacă e deschis. Viteza ceasului: 1×.
 5. Chiar înainte să începeți să vorbiți apăsați „Incident de test” → „Resetează demo” (ultimul rând din meniu). Se golesc incidentele, echipele revin la bază, ceasul revine la 22:15.
 
+### Mod Live (opțional): camera telefonului
+
+Se pregătește înainte, nu pe scenă.
+
+1. **Același Wi-Fi.** Laptopul și telefonul-cameră trebuie să fie pe același Wi-Fi (merge și hotspotul unui al treilea telefon). La pornire, serverul scrie linkul: `camera telefonului: https://<IP>:8766/camera`.
+2. **Windows.** La prima pornire apare fereastra firewall-ului pentru Python. Bifați „Rețele private” și apăsați „Permite”. Fără asta, telefonul nu ajunge la laptop.
+3. **În aplicație.** Apăsați „Live” în bara de sus. Camerele demo se opresc, iar pe hartă apare un cod QR.
+4. **Pe telefonul-cameră.** Scanați codul QR. Browserul avertizează că certificatul nu e sigur; e certificatul local al laptopului.
+   - iPhone: „Afișează detaliile” → „vizitează acest site web”.
+   - Android: „Avansat” → „Continuă la …”.
+5. **Pornirea camerei.** Alegeți zona și apăsați „Pornește camera”, apoi permiteți accesul la cameră.
+   - Țineți telefonul orizontal. Pe vertical nu trimite nimic.
+   - Puneți telefonul sus și nemișcat (pe un trepied sau sprijinit), cu sala în cadru.
+6. **Verificare.** Camera apare în colțul hărții, legată de zona ei. Click pe ea arată oamenii din cadru, densitatea, turbulența și sensul de mers.
+7. **Revenire.** Pentru scriptul de mai jos, apăsați înapoi „Demo”. Camera telefonului rămâne conectată, dar nu se afișează și nu dă alerte cât timp sunteți în Demo.
+
+Alternative fără telefon, din „Adaugă cameră”:
+- „Laptop”: camera laptopului. Pe Mac trebuie permisă în Setări sistem → Confidențialitate → Cameră.
+- „Link”: un stream rtsp sau YouTube. Conectarea durează până la 45 s.
+
 Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 2024), luate de pe YouTube doar pentru demo și redate în buclă ca fluxuri live. Sursele sunt în `videos/real/SURSE.md`.
 
 ## Script (3:00)
@@ -55,6 +75,11 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - CAM1–CAM3 sunt clipuri reale: urmărire pe schelet, fețe pixelate, indice de turbulență (densitate × varianța vitezei, Helbing 2007; același semnal a apărut cu ~10 minute înainte de dezastrul de la Hajj 2006). Pe mulțimea care dansează nu apare nicio alarmă.
 - Dacă serverul rulează cu `--caption`: cardul alertei are o linie în ghilimele, „descriere din cadru”. Dacă nu rulează, nu o menționați.
 
+### Varianta Live (în locul secțiunii 2:10–2:40, doar dacă ați testat-o în sală)
+- Apăsați „Live”. „Asta e camera unui telefon din sală, acum.” Click pe cameră: oamenii din cadru, densitatea și sensul de mers se schimbă când se mișcă lumea.
+- Un coleg se întinde pe jos în fața camerei și stă nemișcat peste 3 secunde. Alerta de cădere pornește singură și se trimite cea mai apropiată echipă.
+- Dacă alerta nu vine în 10 secunde, nu așteptați. Folosiți „Incident de test” → „Cădere” și mergeți mai departe.
+
 ### 2:40–3:00 · Încheiere
 „Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: urmărirea și numărarea pe imagine, dispeceratul, rutarea, telefonul. Alerta de cădere din demo o declanșăm noi pe o filmare reală; detectorul de cădere e testat separat, pe 19 clipuri. Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
 
@@ -62,6 +87,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 
 - Dacă telefonul nu se conectează: deschideți `/echipa/M1` într-un tab de browser pe laptop, lângă centrul de comandă.
 - Dacă prognoza nu se mișcă: trageți glisorul magenta cu mouse-ul sau apăsați un punct pe grafic.
+- Dacă telefonul-cameră nu se conectează: verificați același Wi-Fi și firewall-ul (pasul 2 din „Mod Live”), apoi reîncărcați pagina pe telefon. Dacă nici așa nu merge, rămâneți pe Demo.
 - Dacă pică totul: înregistrarea de ecran (faceți una acum, cu Win+Alt+R).
 
 ## Cifre verificate pe clipuri (eval/RESULTS.md)

@@ -45,11 +45,11 @@ Live & Festivals · HACKSTAGE 2026. Cod scris integral la eveniment, pe 12.12.20
 
 ```powershell
 cd veghe
-.\.venv\Scripts\python app.py --cam cam1=0:foh:right --cam cam2=videos\jhb_pride_crowd.mp4:entr:auto
+.\.venv\Scripts\python app.py --cam cam1=videos\demo\scena.mp4:foh:off --cam cam2=videos\demo\multime.mp4:main:off --cam cam3=videos\demo\intrare.mp4:entr:off --cam cam4=videos\demo\cadere.mp4:camp:off
 ```
 
 - Centrul de comandă: http://localhost:8765
-- Telefonul medicului (în aceeași rețea Wi-Fi): `http://<IP-laptop>:8765/echipa/M1`. IP-ul apare în consolă și în panoul incidentului.
+- Telefonul medicului (în aceeași rețea Wi-Fi): butonul **Telefon** din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.
 - Alte echipe: M2, M3 (medici); S1, S2, S3 (securitate); W1, W2 (stewarzi).
 - Formatul `--cam`: `id=sursă:zonă[:sens]`.
   - Sursa: `0` pentru webcam, sau o cale de video.
@@ -59,7 +59,9 @@ cd veghe
   - `--down 3`: secunde la sol până la alertă;
   - `--model yolo11s-pose.pt`: model mai rapid;
   - `--no-blur`: fără pixelare.
-- Rezervă fără cameră: butonul **„Simulează incident”**. Merge complet offline.
+- Rezervă fără cameră: butonul **„Incident de test”**. Merge complet offline.
+- Clipurile din `videos/demo/` nu sunt în repo (licențe Pexels / Mixkit, vezi `eval/SOURCES.md`); oricare video sau webcam (`0`) merge ca sursă.
+- Ponderile modelului de bătăi (`models/rwf2000_r3d18.pth`, HF `Abdullahtahir11/rwf2000-violence-detection-3dresnet`) se descarcă separat; fără ele, conflictul folosește doar scheletul.
 
 ## Surse și licențe
 

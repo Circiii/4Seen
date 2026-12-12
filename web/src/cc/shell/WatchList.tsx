@@ -11,6 +11,7 @@ import {
   LinkSimpleIcon,
   MapPinIcon,
   ShieldIcon,
+  VideoCameraSlashIcon,
   type Icon,
 } from "@phosphor-icons/react"
 import { useShallow } from "zustand/react/shallow"
@@ -27,6 +28,7 @@ const DENS_CRIT = 5
 
 const TEAM_ICON: Record<TeamType, Icon> = { medic: FirstAidKitIcon, sec: ShieldIcon, steward: IdentificationBadgeIcon }
 const KIND_ICON: Record<string, Icon> = { demo: FilmStripIcon, phone: DeviceMobileCameraIcon, webcam: LaptopIcon, link: LinkSimpleIcon }
+const KIND_LABEL: Record<string, string> = { demo: "Clip demo", phone: "Telefon", webcam: "Webcam", link: "Flux video" }
 const PLURAL: Record<TeamType, string> = { medic: "medici", sec: "echipe de securitate", steward: "stewarzi" }
 
 const TEAM_LABEL: Record<TeamStatus, string> = {
@@ -210,6 +212,9 @@ function Track({ p, stops, from, to, label }: { p: number; stops: number[]; from
 
 // ---------- camere ----------
 
+/** ora ultimului cadru primit, „23:58” */
+const lastFrame = (age: number) => new Date(Date.now() - age * 1000).toLocaleTimeString("ro-RO", { hour: "2-digit", minute: "2-digit" })
+
 function CamCard({ id }: { id: string }) {
   const c = useStore((s) => s.cams[id]) as CamState | undefined
   const zone = useStore((s) => (c ? (s.graph?.zones[c.zone]?.name ?? c.zone) : ""))
@@ -220,7 +225,8 @@ function CamCard({ id }: { id: string }) {
   const label = alert ? "Alertă" : !live ? "Fără semnal" : c.warming || c.status === "pornire" ? "Pornește" : "Live"
   const pillTone: Tone | "off" = alert ? "crit" : tone === "crit" ? "off" : tone
   const age = c.signal_age
-  const sub = !live ? "Fără imagine" : age == null ? (c.kind === "demo" ? "Clip demo · live" : "Live") : age < 1.5 ? "Actualizat acum" : age < 60 ? `Actualizat acum ${Math.round(age)} s` : `Actualizat acum ${Math.round(age / 60)} min`
+  // fără semnal: „Fără semnal” apare o singură dată, în pastilă; restul cardului spune ce știm
+  const sub = !live ? (age != null && age < 86400 ? `Ultim cadru ${lastFrame(age)}` : "Fără cadre încă") : age == null ? (c.kind === "demo" ? "Clip demo · live" : "Live") : age < 1.5 ? "Actualizat acum" : age < 60 ? `Actualizat acum ${Math.round(age)} s` : `Actualizat acum ${Math.round(age / 60)} min`
   const dens = c.density ?? null
   const name = id.toUpperCase()
 
@@ -228,17 +234,22 @@ function CamCard({ id }: { id: string }) {
     <Card onClick={() => useUI.getState().setCctv(id)} label={`${name}, ${zone}: ${label}. Deschide camera`} selected={alert}>
       <Head title={name} sub={sub} link />
       <div className="relative mt-2.5 -mr-3.5 -ml-1 flex flex-col">
-        <div className="relative h-[66px] overflow-hidden rounded-l-[10px] bg-[#0d0d0e]">
-          {live ? (
+        {live ? (
+          <div className="relative h-[66px] overflow-hidden rounded-l-[10px] bg-[#0d0d0e]">
             <LiveImg id={id} alt={`Imaginea camerei ${name}`} className="size-full object-cover opacity-90 [filter:grayscale(1)_contrast(1.08)_brightness(1.05)]" />
-          ) : (
-            <span className="absolute inset-0 grid place-items-center text-[11px] text-ink-3">Fără semnal</span>
-          )}
-          <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent_55%,rgb(0_0_0/0.45))]" />
-        </div>
-        <Chip icon={KIND_ICON[c.kind ?? "demo"] ?? FilmStripIcon}>{c.persons === 1 ? "1 persoană" : `${c.persons} persoane`}</Chip>
+            <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent_55%,rgb(0_0_0/0.45))]" />
+          </div>
+        ) : (
+          // ca la echipe: un câmp de sticlă cu iconița, nu o cutie neagră goală
+          <div className="relative grid h-[66px] place-items-center overflow-hidden rounded-l-[10px] bg-[radial-gradient(120%_90%_at_50%_10%,rgb(255_255_255/0.1),rgb(255_255_255/0.02)_60%,transparent)]">
+            <VideoCameraSlashIcon weight="duotone" className="size-9 text-ink-3" aria-hidden />
+          </div>
+        )}
+        <Chip icon={KIND_ICON[c.kind ?? "demo"] ?? FilmStripIcon}>
+          {!live ? (KIND_LABEL[c.kind ?? "demo"] ?? "Cameră") : c.persons === 1 ? "1 persoană" : `${c.persons} persoane`}
+        </Chip>
       </div>
-      <StatusRow tone={pillTone} label={label} right={dens != null ? `${nf(dens)} p/m²` : "–"} />
+      <StatusRow tone={pillTone} label={label} right={live && dens != null ? `${nf(dens)} p/m²` : "–"} />
       <Field label="Zona" value={zone} />
       <Track p={(dens ?? 0) / DENS_CRIT} stops={[0, 2 / DENS_CRIT, 3.5 / DENS_CRIT, 1]} from="0" to={`prag ${DENS_CRIT}`} label="Densitatea față de pragul critic" />
     </Card>

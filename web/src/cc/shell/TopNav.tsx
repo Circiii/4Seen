@@ -1,5 +1,6 @@
 import { useState } from "react"
 import AnimatedTabs from "@/components/ui/animated-tabs"
+import { LogoMark } from "@/components/logo"
 import { useStore } from "@/lib/store"
 import { GAP, NAV_H } from "../layout"
 import { useUI, type NavTab } from "../ui"
@@ -30,9 +31,7 @@ export function TopNav() {
 function Brand() {
   return (
     <div className="pointer-events-auto flex shrink-0 items-center gap-3">
-      <span className="grid size-8 place-items-center rounded-full border-[1.5px] border-ink/85 text-[15px] leading-none font-medium text-ink" aria-hidden>
-        4
-      </span>
+      <LogoMark className="size-8 shrink-0 text-ink" />
       <span className="text-[18px] font-medium tracking-[-0.01em] text-ink">4seen</span>
       <span className="text-[13px] whitespace-nowrap text-ink-3 max-[1360px]:hidden">Beach, Please! · Costinești</span>
     </div>

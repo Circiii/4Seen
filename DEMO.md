@@ -4,35 +4,36 @@
 
 1. Porniți serverul cu cele patru camere din clipuri reale de festival:
    ```
-   .\.venv\Scripts\python app.py --cam cam1=videos\demo\scena.mp4:foh:off --cam cam2=videos\demo\multime.mp4:main:off --cam cam3=videos\demo\intrare.mp4:entr:off --cam cam4=videos\demo\cadere.mp4:camp:off
+   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\scena.mp4:foh:off --cam cam2=videos\real\multime.mp4:main:off --cam cam3=videos\real\intrare.mp4:entr:off --cam cam4=videos\real\cadere.mp4:s2:off
    ```
    - În Git Bash: `./demo.sh`.
    - Interfața e deja construită în `static/app/`. Nu aveți nevoie de Node.
-   - Clipurile din `videos/demo/` nu sunt în repo. Verificați că există pe laptop.
+   - Clipurile din `videos/real/` nu sunt în repo. Copiați folderul pe laptop înainte.
+   - `--crowd` numără oamenii din fiecare cadru. La prima pornire descarcă modelul (~640 MB), deci rulați o dată cu internet.
 2. Pe laptop deschideți http://localhost:8765, pe tot ecranul (F11).
-   - Verificați: cele patru camere în stânga, 8 echipe în lista „Echipe”, hartă și prognoză în centru.
+   - Verificați: cele patru camere în colțurile hărții, fiecare legată de locul ei, și 8 echipe în dreapta, la „Echipe”.
 3. Pe telefonul „medicului” apăsați „Telefon” în bara de sus și scanați codul QR pentru M1. Sau deschideți `http://<IP>:8765/echipa/M1`.
    - Apăsați „Activează sunetul și vibrația”. Fără asta telefonul nu sună.
    - Telefonul trebuie să fie pe același Wi-Fi. Dacă nu e, deschideți /echipa/M1 într-un tab de browser.
 4. Închideți panoul „Jurnal”, dacă e deschis. Viteza ceasului: 1×.
-5. Chiar înainte să începeți să vorbiți apăsați „Incident de test” → „Resetează demo” (ultimul rând din meniu). Se golesc incidentele, echipele revin la bază, ceasul revine la 22:15. Căderea de pe CAM4 apare la ~10 secunde după reset.
+5. Chiar înainte să începeți să vorbiți apăsați „Incident de test” → „Resetează demo” (ultimul rând din meniu). Se golesc incidentele, echipele revin la bază, ceasul revine la 22:15.
 
-Camerele sunt clipuri reale (Pexels / Mixkit, licență gratuită), redate în buclă ca și cum ar fi fluxuri live. Sursele sunt în `eval/SOURCES.md`.
+Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 2024), luate de pe YouTube doar pentru demo și redate în buclă ca fluxuri live. Sursele sunt în `videos/real/SURSE.md`.
 
 ## Script (3:00)
 
 ### 0:00–0:20 · Problema
 „La Beach, Please! 2026 au fost 359 de cazuri medicale într-o singură zi. Festivalul are zeci de camere, dar nimeni nu poate urmări toate ecranele. La Astroworld au trecut 65 de minute de la primul apel la 911 până la oprirea concertului. Problema nu e detecția, ci cât durează până ajunge omul potrivit.”
 
-### 0:20–1:20 · Live: căderea (CAM4, Camping)
-- La ~10 secunde după reset, pe CAM4 persoana cade și rămâne jos. Pe imagine apare eticheta roșie „Cădere”, cu fața pixelată, iar conul camerei se aprinde roșu pe hartă.
+### 0:20–1:20 · Alerta: căderea (CAM4, Scena 2)
+- Apăsați „Incident de test” → primul „Cădere” (Scena 2). CAM4 e o filmare reală: o fată a leșinat în primul rând și personalul o scoate peste gard. Imaginea CAM4 se mărește cu eticheta roșie „Cădere”, iar linia ei se aprinde roșu pe hartă.
 - În coloana din dreapta se deschide cardul incidentului:
-  - tipul „Cădere”, zona „Camping” și camera CAM4;
+  - tipul „Cădere”, zona „Scena 2” și camera CAM4;
   - clipul de 10 s, cu fețe pixelate;
-  - Medic M1, ales automat;
+  - medicul cel mai apropiat, ales automat;
   - bara „Așteaptă confirmarea”, cu 45 s și numele echipei următoare.
-- Pe hartă, ruta verde merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime: „3:30 în loc de 8:21, adică aproape 5 minute câștigate.”
-- Telefonul vibrează. Se vede clipul de 10 s, ETA-ul și traseul. Medicul apasă „PREIAU”. Pe hartă M1 pleacă, iar cardul trece la „În drum”.
+- Pe hartă, ruta verde merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime. Citiți de pe card ETA-ul și timpul câștigat.
+- Telefonul vibrează. Se vede clipul de 10 s, ETA-ul și traseul. Medicul apasă „Preiau”. Pe hartă echipa pleacă, iar cardul trece la „În drum”.
 - Dacă aveți timp, pe telefon apăsați „AM AJUNS”, apoi „REZOLVAT”. Cardul arată cei 5 pași: Detectat, Alocat, În drum, Ajuns, Rezolvat.
   - Dacă lipsește timp, apăsați „Închide incidentul” pe laptop.
 - Deschideți „Jurnal”: „detecție → alocare sub o secundă; totul are oră, pentru audit.” Închideți panoul.
@@ -45,21 +46,20 @@ Camerele sunt clipuri reale (Pexels / Mixkit, licență gratuită), redate în b
   - Harta trece în magenta. Apare banda „Prognoză pentru 22:45 · peste 30 min”.
   - Zonele se colorează după riscul de atunci. „Vârful apare înainte de headlinerul de la 23:00.”
   - Apăsați „Acum” în bandă ca să reveniți la harta live.
-- În dreapta panoului: motivele („de ce”), ca etichete scurte (de exemplu densitate, temperatură, headliner în N min).
-  - Dedesubt, recomandarea: un medic liber, mutat spre Mulțime Main, cu ETA de pe poziția actuală. M1 e încă la incidentul din Camping, deci echipa propusă poate fi alta decât în repetiții.
+- Sub grafic: motivele, pe un rând („De ce: …”), de exemplu densitate, temperatură, headliner în N min.
+  - Dedesubt, recomandarea: un medic liber, mutat spre Mulțime Main, cu ETA de pe poziția actuală. Medicul de la incident e încă ocupat, deci echipa propusă poate fi alta decât în repetiții.
   - Apăsați „Aprobă”. Apare mesajul că echipa se mută. „Sistemul propune, omul decide.”
 
 ### 2:10–2:40 · Fața scenei și mulțimea (CAM1–CAM3)
-- „Incident de test” → „Cădere · Fața scenei Main”: medicul intră prin pit, nu prin public.
+- „Incident de test” → „Turbulență” (Fața scenei Main): alerta vine cu imaginile CAM1, filmate în mulțimea de la Beach, Please!.
 - CAM1–CAM3 sunt clipuri reale: urmărire pe schelet, fețe pixelate, indice de turbulență (densitate × varianța vitezei, Helbing 2007; același semnal a apărut cu ~10 minute înainte de dezastrul de la Hajj 2006). Pe mulțimea care dansează nu apare nicio alarmă.
 - Dacă serverul rulează cu `--caption`: cardul alertei are o linie în ghilimele, „descriere din cadru”. Dacă nu rulează, nu o menționați.
 
 ### 2:40–3:00 · Încheiere
-„Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: detecția, dispeceratul, rutarea, telefonul. Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
+„Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: urmărirea și numărarea pe imagine, dispeceratul, rutarea, telefonul. Alerta de cădere din demo o declanșăm noi pe o filmare reală; detectorul de cădere e testat separat, pe 19 clipuri. Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
 
 ## Plan B
 
-- Dacă CAM4 nu prinde căderea în 15 s: „Incident de test” → „Cădere · Bar Vest”.
 - Dacă telefonul nu se conectează: deschideți `/echipa/M1` într-un tab de browser pe laptop, lângă centrul de comandă.
 - Dacă prognoza nu se mișcă: trageți glisorul magenta cu mouse-ul sau apăsați un punct pe grafic.
 - Dacă pică totul: înregistrarea de ecran (faceți una acum, cu Win+Alt+R).
@@ -78,7 +78,7 @@ Camerele sunt clipuri reale (Pexels / Mixkit, licență gratuită), redate în b
   - Căderea cere trunchi orizontal, corp întreg și 3 s la sol; „șezut pe scaun” e exclus explicit. Pragul se schimbă cu `--down`.
   - Conflictul e marcat „Posibil conflict. De confirmat”.
 - „GDPR?” Procesare locală, fețe pixelate, nimic stocat în afara clipului de alertă (cu DPIA la implementare). Fără identificare, deci nu e practică interzisă de AI Act (art. 5).
-- „În mulțime densă?” Căderea e greu de văzut din cauza ocluziei; acolo contează turbulența și densitatea. Numărarea pentru mulțimi dense (`--crowd`) e în lucru. O spunem deschis.
+- „În mulțime densă?” Căderea e greu de văzut din cauza ocluziei; acolo contează turbulența și densitatea. Cu `--crowd`, CLIP-EBC estimează câți oameni sunt în cadru acolo unde YOLO nu mai vede indivizi; numărul e în colțul fiecărei camere.
 - „De unde datele pentru ML?” Acum: sintetice, calibrate pe cifre publice și pe literatura medicală de festival; nota modelului e în „Jurnal”. La BP: fișele SAJ/ISU pe oră și zonă, cashless și camerele. Codul de antrenare e același.
 - „Cât costă?” Laptopul nostru duce 4 camere la ~15–18 FPS; un server cu 4 GPU-uri ar duce ~50 (estimare). Se folosesc camerele existente.
 - „Ce aduce față de un dispecerat clasic?” Acolo alerta pleacă de la un om care sună. Aici camera vede, iar sistemul alege echipa și ruta care ocolește mulțimea (Weidmann + Dijkstra), cu prognoză și pre-poziționare.

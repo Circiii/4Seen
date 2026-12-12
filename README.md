@@ -26,7 +26,7 @@ Ideea: Un sistem de siguranță pentru festivaluri care observă problemele din 
 | Model ML de risc (`risk.py`) | LightGBM (Poisson): cazuri medicale estimate pe zonă în următoarele 15 minute, plus prognoză pe 60 de minute. Factorii explicați prin SHAP (pred_contrib). | antrenat pe date sintetice calibrate |
 | Pre-poziționare | Acoperire maximă greedy: zona cu vârf prognozat trebuie să aibă un medic la ≤ 2 min. Sistemul propune mutarea, omul apasă „Aprobă”. | live |
 | Jurnal de audit | Fiecare detecție, alocare, confirmare și rezolvare, cu oră. KPI: detecție→alocare, ETA mediu, câștigul rutei. | live |
-| Descriere automată a cadrului (`--caption`) | O linie de text despre cadrul alertei, de la un model vizual local mic (Qwen3-VL-2B, Apache-2.0). Rulează pe laptop. | opțional, în lucru |
+| Descriere automată a cadrului (`--caption`) | O linie de text despre cadrul alertei, de la un model vizual local mic (Qwen3-VL-2B, Apache-2.0). Rulează pe laptop. | opțional |
 | Numărare în mulțime densă (`--crowd`) | Estimează câți oameni sunt acolo unde YOLO nu mai vede indivizi (CLIP-EBC, MIT). | opțional, în lucru |
 
 Cele două componente opționale pot lipsi din demo. Restul sistemului nu depinde de ele.

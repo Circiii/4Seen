@@ -690,7 +690,7 @@ if __name__ == "__main__":
         if CAPTION["on"]:
             import caption
             after = caption.loaded
-        crowd.start(list(CAMERAS.values()), after=after)
+        crowd.start(list(CAMERAS.values()), hz=0.25, after=after)  # mulțimea se schimbă lent; o numărare la 4 s per cameră
     if CAPTION["on"]:
         def preload_caption():  # după ce camerele au primul cadru: încărcări simultane de modele pot bloca procesul
             import caption

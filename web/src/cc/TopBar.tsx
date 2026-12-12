@@ -20,7 +20,7 @@ import { Wordmark } from "@/components/wordmark"
 import { Digits } from "@/components/digits"
 
 const SIMS: [IncType, string][] = [
-  ["CĂDERE", "foh"],
+  ["CĂDERE", "s2"],
   ["CĂDERE", "barw"],
   ["CONFLICT", "main"],
   ["CONFLICT", "bare"],

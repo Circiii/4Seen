@@ -1,0 +1,229 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource/barlow-condensed/latin-600.css";
+@import "@fontsource/barlow-condensed/latin-ext-600.css";
+@import "@fontsource/barlow-condensed/latin-700.css";
+@import "@fontsource/barlow-condensed/latin-ext-700.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Paleta Beach, Please! (beach-please.ro): negru, verde neon, magenta, auriu.
+   Roluri în 4seen: verde = echipele noastre și acțiunile; roșu / auriu = ce se întâmplă acum;
+   magenta = prognoza (ce urmează). */
+:root {
+  --bp-bg: #050505;
+  --bp-s1: #0c0d0c;
+  --bp-s2: #161816;
+  --bp-s3: #232523;
+  --bp-edge: rgb(255 255 255 / 0.09);
+  --bp-edge-2: rgb(255 255 255 / 0.14);
+  --bp-ink: #ffffff;
+  --bp-ink-2: rgb(255 255 255 / 0.66);
+  --bp-ink-3: rgb(255 255 255 / 0.48);
+  --bp-green: #00ff00;
+  --bp-green-hi: #3dff3d;
+  --bp-magenta: #e24cf8;
+  --bp-gold: #ffc94d;
+  --bp-red: #ff453a;
+
+  --background: var(--bp-bg);
+  --foreground: var(--bp-ink);
+  --card: var(--bp-s1);
+  --card-foreground: var(--bp-ink);
+  --popover: var(--bp-s2);
+  --popover-foreground: var(--bp-ink);
+  --primary: var(--bp-green);
+  --primary-foreground: #000000;
+  --secondary: var(--bp-s2);
+  --secondary-foreground: var(--bp-ink);
+  --muted: var(--bp-s2);
+  --muted-foreground: var(--bp-ink-2);
+  --accent: var(--bp-s3);
+  --accent-foreground: var(--bp-ink);
+  --destructive: var(--bp-red);
+  --border: var(--bp-edge);
+  --input: var(--bp-edge-2);
+  --ring: rgb(0 255 0 / 0.6);
+  --chart-1: var(--bp-magenta);
+  --chart-2: var(--bp-gold);
+  --chart-3: var(--bp-red);
+  --chart-4: var(--bp-green);
+  --chart-5: var(--bp-ink-2);
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-display: "Barlow Condensed", "Geist Variable", sans-serif;
+  --font-heading: var(--font-display);
+
+  --color-bp-bg: var(--bp-bg);
+  --color-s1: var(--bp-s1);
+  --color-s2: var(--bp-s2);
+  --color-s3: var(--bp-s3);
+  --color-edge: var(--bp-edge);
+  --color-edge-2: var(--bp-edge-2);
+  --color-ink: var(--bp-ink);
+  --color-ink-2: var(--bp-ink-2);
+  --color-ink-3: var(--bp-ink-3);
+  --color-go: var(--bp-green);
+  --color-go-hi: var(--bp-green-hi);
+  --color-next: var(--bp-magenta);
+  --color-warn: var(--bp-gold);
+  --color-crit: var(--bp-red);
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    @apply font-sans;
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 14px;
+    letter-spacing: -0.006em;
+    font-feature-settings: "ss01";
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: rgb(0 255 0 / 0.85);
+    color: #000;
+  }
+  :focus-visible {
+    outline: 2px solid var(--bp-green);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--bp-s3) transparent;
+  }
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+@utility label-caps {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---------- harta (SVG desenat imperativ în lib/sitemap.ts) ---------- */
+.map .sea { fill: url(#fsSea); }
+.map .beach { fill: #0b0b09; }
+.map .foam { fill: none; stroke: rgb(255 255 255 / 0.16); stroke-width: 1.2; }
+.map .surf { fill: none; stroke: #8aa3ad; stroke-opacity: 0.1; stroke-width: 1; animation: fs-surf 7s ease-in-out infinite; }
+.map .surf.s2 { stroke-opacity: 0.07; animation-delay: -2.3s; }
+.map .surf.s3 { stroke-opacity: 0.045; animation-delay: -4.6s; }
+@keyframes fs-surf { 50% { transform: translate(14px, 2.5px); } }
+.map .sealabel { font: 500 7.5px var(--font-sans); fill: #8aa3ad; fill-opacity: 0.5; letter-spacing: 3.5px; }
+.map .fence { fill: rgb(255 255 255 / 0.012); stroke: rgb(255 255 255 / 0.22); stroke-width: 1; stroke-dasharray: 0.1 4; stroke-linecap: round; }
+.map .road { stroke: #121312; stroke-width: 13; stroke-linecap: round; }
+.map .roadmid { stroke: rgb(255 255 255 / 0.08); stroke-width: 0.8; stroke-dasharray: 8 10; }
+.map .lot { fill: #0c0d0c; stroke: rgb(255 255 255 / 0.07); }
+.map .lotline { stroke: rgb(255 255 255 / 0.07); stroke-width: 0.8; }
+.map .maplabel { font: 500 7px var(--font-sans); fill: #fff; fill-opacity: 0.4; }
+.map .scale { stroke: rgb(255 255 255 / 0.5); stroke-width: 1; fill: none; }
+.map .svc { stroke: rgb(255 255 255 / 0.06); stroke-width: 6; stroke-linecap: round; }
+.map .heat { filter: url(#fsBlur); transition: fill 0.6s ease, opacity 0.6s ease; opacity: 0; }
+.map .heat.l3 { animation: fs-hpulse 2.4s ease-in-out infinite; }
+@keyframes fs-hpulse { 50% { opacity: 0.32; } }
+.map .zone { fill: rgb(255 255 255 / 0.02); stroke: rgb(255 255 255 / 0.16); stroke-width: 1; stroke-linejoin: round; transition: stroke 0.6s, stroke-dasharray 0.6s; }
+.map .zone.fc { stroke-dasharray: 3 3; }
+.map .zlabel { font: 600 8.6px var(--font-sans); fill: #fff; fill-opacity: 0.92; pointer-events: none; paint-order: stroke; stroke: #050505; stroke-width: 3px; stroke-opacity: 0.75; stroke-linejoin: round; }
+.map .zval { font: 600 7.2px var(--font-mono); pointer-events: none; paint-order: stroke; stroke: #050505; stroke-width: 3px; stroke-opacity: 0.75; stroke-linejoin: round; }
+.map .crowd { fill: none; stroke-linecap: round; stroke-width: 2.6; }
+.map .crowd.l0, .map .crowd.l1 { stroke: #fff; stroke-opacity: 0.42; }
+.map .crowd.l2 { stroke: var(--bp-gold); stroke-opacity: 0.75; }
+.map .crowd.l3 { stroke: var(--bp-red); stroke-opacity: 0.85; }
+.map .stage { fill: #121312; stroke: rgb(255 255 255 / 0.32); stroke-width: 1; }
+.map .stagelabel { font: 700 8px var(--font-display); fill: #fff; fill-opacity: 0.85; letter-spacing: 1.6px; }
+.map .beam { animation: fs-beam 5s ease-in-out infinite; }
+.map .beam.b2 { animation-delay: -2s; }
+@keyframes fs-beam { 50% { opacity: 0.5; } }
+.map .cone { fill: rgb(255 255 255 / 0.03); stroke: rgb(255 255 255 / 0.16); stroke-width: 0.8; stroke-linejoin: round; transition: fill 0.4s, stroke 0.4s; }
+.map .cam.alert .cone { fill: rgb(255 69 58 / 0.16); stroke: var(--bp-red); animation: fs-calert 1.2s ease-in-out infinite; }
+@keyframes fs-calert { 50% { fill: rgb(255 69 58 / 0.05); } }
+.map .cam.off { opacity: 0.35; }
+.map .camdot { fill: #fff; }
+.map .cam.alert .camdot { fill: var(--bp-red); }
+.map .camtag rect { fill: #050505; fill-opacity: 0.9; stroke: rgb(255 255 255 / 0.3); stroke-width: 0.6; }
+.map .camtag text { font: 600 5.6px var(--font-mono); fill: #fff; }
+.map .cam.alert .camtag rect { stroke: var(--bp-red); fill: var(--bp-red); fill-opacity: 1; }
+.map .medpt { fill: #050505; stroke: #fff; stroke-opacity: 0.8; stroke-width: 1.1; }
+.map .medx { stroke: #fff; stroke-opacity: 0.85; stroke-width: 1.8; stroke-linecap: round; }
+.map .gate { stroke: rgb(255 255 255 / 0.6); stroke-width: 2.5; stroke-linecap: round; }
+.map .nlabel { font: 500 7px var(--font-sans); fill: #fff; fill-opacity: 0.5; }
+.map .team { transition: transform 0.25s linear; }
+.map .team .ring { fill: #0c0d0c; stroke: rgb(255 255 255 / 0.75); stroke-width: 1.3; transition: fill 0.3s, stroke 0.3s; }
+.map .team .tid { font: 700 6.4px var(--font-mono); fill: #fff; }
+.map .team.busy .ring { fill: var(--bp-green); stroke: var(--bp-green); }
+.map .team.busy .tid { fill: #000; }
+.map .team .halo { fill: none; stroke: var(--bp-green); stroke-width: 1.5; opacity: 0; }
+.map .team.hl .halo { animation: fs-halo 1.8s ease-out infinite; }
+@keyframes fs-halo { 0% { r: 9; opacity: 0.8; } 100% { r: 26; opacity: 0; } }
+.map .inc .pulse { fill: none; stroke-width: 1.5; animation: fs-ipulse 1.8s ease-out infinite; }
+.map .inc .pulse.p2 { animation-delay: 0.9s; }
+@keyframes fs-ipulse { 0% { r: 6; opacity: 0.9; } 100% { r: 40; opacity: 0; } }
+.map .inc .aim { fill: none; stroke-width: 1; stroke-dasharray: 3 3.3; animation: fs-spin 8s linear infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes fs-spin { to { transform: rotate(360deg); } }
+.map .route { fill: none; stroke: var(--bp-green); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.map .route-under { fill: none; stroke: #050505; stroke-width: 7; stroke-opacity: 0.8; stroke-linecap: round; stroke-linejoin: round; }
+.map .route-flow { fill: none; stroke: #050505; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0.1 9; animation: fs-flow 0.9s linear infinite; }
+@keyframes fs-flow { to { stroke-dashoffset: -18.2; } }
+.map .route.naive { stroke: var(--bp-red); stroke-width: 1.5; stroke-dasharray: 2 5; opacity: 0.85; }
+
+@media (prefers-reduced-motion: reduce) {
+  .map * { animation: none !important; transition: none !important; }
+}

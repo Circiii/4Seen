@@ -1,0 +1,119 @@
+import { create } from "zustand"
+import type { AuditEntry, CamState, Graph, Incident, Kpi, Risk, Scenario, Team } from "./types"
+
+interface State {
+  ready: boolean
+  online: boolean
+  graph: Graph | null
+  teams: Record<string, Team>
+  incidents: Record<string, Incident>
+  cams: Record<string, CamState>
+  camIds: string[]
+  risk: Risk | null
+  kpi: Kpi | null
+  clock: string
+  scenario: Scenario | null
+  audit: AuditEntry[]
+  lan: string
+  port: number
+  focus: string | null
+  /** ultimul incident nou primit (pentru sunet și animație) */
+  lastNew: string | null
+  /** pasul din prognoză afișat pe hartă (0 = acum, 1 = +5 min, ...) */
+  fcStep: number
+  setFcStep: (n: number) => void
+  setFocus: (id: string | null) => void
+  reset: () => void
+}
+
+export const useStore = create<State>((set) => ({
+  ready: false,
+  online: false,
+  graph: null,
+  teams: {},
+  incidents: {},
+  cams: {},
+  camIds: [],
+  risk: null,
+  kpi: null,
+  clock: "--:--",
+  scenario: null,
+  audit: [],
+  lan: "",
+  port: 0,
+  focus: null,
+  lastNew: null,
+  fcStep: 0,
+  setFcStep: (n) => set({ fcStep: n }),
+  setFocus: (id) => set({ focus: id }),
+  reset: () => set({ incidents: {}, focus: null, lastNew: null }),
+}))
+
+export const post = (url: string, body?: unknown) =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })
+
+type Msg =
+  | { t: "state"; clock: string; scenario: Scenario; teams: Record<string, Team>; cams: Record<string, CamState>; kpi: Kpi }
+  | ({ t: "risk" } & Risk)
+  | { t: "incident"; i: Incident }
+  | { t: "audit"; e: AuditEntry }
+
+function onMsg(d: Msg) {
+  if (d.t === "state") {
+    useStore.setState({ clock: d.clock, scenario: d.scenario, teams: d.teams, cams: d.cams || {}, kpi: d.kpi })
+  } else if (d.t === "risk") {
+    const { t: _t, ...risk } = d
+    void _t
+    useStore.setState({ risk })
+  } else if (d.t === "incident") {
+    useStore.setState((s) => {
+      const isNew = !s.incidents[d.i.id]
+      return {
+        incidents: { ...s.incidents, [d.i.id]: d.i },
+        ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0 } : {}),
+      }
+    })
+  } else if (d.t === "audit") {
+    useStore.setState((s) => ({ audit: [d.e, ...s.audit].slice(0, 200) }))
+  }
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws"
+  const ws = new WebSocket(`${proto}://${location.host}/ws`)
+  ws.onopen = () => useStore.setState({ online: true })
+  ws.onmessage = (m) => onMsg(JSON.parse(m.data))
+  ws.onclose = () => {
+    useStore.setState({ online: false })
+    setTimeout(connect, 1000)
+  }
+}
+
+export async function boot() {
+  for (;;) {
+    try {
+      const d = await (await fetch("/api/init")).json()
+      const incidents: Record<string, Incident> = {}
+      for (const i of d.incidents as Incident[]) incidents[i.id] = i
+      useStore.setState({
+        ready: true,
+        graph: d.graph,
+        teams: d.teams,
+        incidents,
+        cams: d.cams || {},
+        camIds: d.cam_ids,
+        risk: d.risk,
+        kpi: d.kpi,
+        clock: d.clock,
+        scenario: d.scenario,
+        audit: [...(d.audit as AuditEntry[])].reverse(),
+        lan: d.lan,
+        port: d.port,
+      })
+      break
+    } catch {
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+  }
+  connect()
+}

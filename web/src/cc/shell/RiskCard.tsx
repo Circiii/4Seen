@@ -150,13 +150,17 @@ export function RiskCard() {
         <span className="ml-1 text-[12.5px] text-ink">{live ? "pers/m²" : "cazuri / 15 min"}</span>
         <span className="text-[12.5px] text-ink-3">{live ? "maxim acum" : next && d.peak ? `vârf la ${clockAt("demo", d.peak.t)}` : "acum"}</span>
       </div>
-      <p className="mt-1.5 truncate text-[12px] text-ink-2">
-        {d.value == null ? "Nicio cameră live. Adăugați una ca să vedeți densitatea" : `Prag critic ${CRIT.toLocaleString("ro-RO")}${live ? " pers/m²" : ""} · ${zoneName}`}
-      </p>
-      {why.length > 0 && <p className="mt-0.5 truncate text-[12px] text-ink-3" title={why.join(" · ")}>De ce: {why.join(" · ")}</p>}
+      {/* un singur rând: pragul acum; în prognoză, de ce urcă riscul */}
+      {d.value != null && (
+        <p className="mt-1.5 truncate text-[12px] text-ink-2" title={why.length ? `De ce: ${why.join(" · ")}` : undefined}>
+          {next && why.length ? `De ce: ${why.join(" · ")}` : `Prag critic ${CRIT.toLocaleString("ro-RO")}${live ? " pers/m²" : ""} · ${zoneName}`}
+        </p>
+      )}
 
       {d.zone == null ? (
-        <div className="mt-2 grid h-[136px] place-items-center rounded-[14px] border border-dashed border-white/10 text-[12px] text-ink-3">Fără date încă</div>
+        <div className="mt-2 grid h-[136px] place-items-center rounded-[14px] border border-dashed border-white/10 px-6 text-center text-[12px] text-ink-3">
+          Nicio cameră live. Adăugați una ca să vedeți densitatea
+        </div>
       ) : (
       <ChartContainer config={config} className="mt-2 aspect-auto h-[136px] w-full" initialDimension={{ width: 280, height: 136 }}>
         <LineChart data={d.rows} margin={{ top: 18, right: 0, bottom: 0, left: 0 }}>

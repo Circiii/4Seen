@@ -93,7 +93,6 @@ function StateLine({ i }: { i: Incident }) {
     )
   }
   if (i.confirmed) return <p className="mt-1.5 text-[12.5px] text-ink-2">Confirmată la {clockOf(i.t_confirm)}</p>
-  if (i.confirmed === false) return <p className="mt-1.5 text-[12.5px] text-warn">Neconfirmată. Verificați imaginea</p>
   return null
 }
 
@@ -209,12 +208,13 @@ function Suggestion({ i, team, nowS }: { i: Incident; team?: Team; nowS: number 
         <SparkleIcon className="size-3.5 text-ink-2" aria-hidden />
         {head}
       </div>
-      <p className="mt-0.5 pl-[22px] text-[12.5px] leading-snug text-ink-2">{body}</p>
-      {team && r && !stuck && (
-        <p className="mt-0.5 pl-[22px] text-[12px] text-ink-3 tnum">
-          Traseu {Math.round(r.meters)} m · {Math.round(r.crowd_m)} m prin mulțime
-        </p>
-      )}
+      {/* lungimea traseului stă în tooltip; pe hartă se vede oricum drumul */}
+      <p
+        className="mt-0.5 pl-[22px] text-[12.5px] leading-snug text-ink-2"
+        title={team && r && !stuck ? `Traseu ${Math.round(r.meters)} m · ${Math.round(r.crowd_m)} m prin mulțime` : undefined}
+      >
+        {body}
+      </p>
       {ackLeft != null && (
         <div className="mt-2.5 pl-[22px]">
           <div className="flex justify-between gap-2 text-[12px]">

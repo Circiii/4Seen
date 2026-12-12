@@ -80,17 +80,9 @@ function Figure({ value, unit, caption, children }: { value: string; unit: strin
 }
 
 const TEXT: Record<Tone, string> = { ink: "text-ink", warn: "text-warn", crit: "text-crit", mute: "text-ink-3", next: "text-next" }
-const TICK: Record<Tone, string> = { ink: "text-white/25", warn: "text-warn/45", crit: "text-crit/55", mute: "text-white/12", next: "text-next/45" }
-const BARCODE = { backgroundImage: "repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 4px)" }
-
-/** valoarea urmată de liniuțele subțiri care umplu celula */
+/** doar valoarea, colorată după nivel, ca în tabelul din referință */
 function Cell({ v, tone = "ink" }: { v: ReactNode; tone?: Tone }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2 pr-3">
-      <span className={cn("shrink-0 text-[12.5px] tnum", TEXT[tone])}>{v}</span>
-      <span className={cn("h-3.5 min-w-0 flex-1", TICK[tone])} style={BARCODE} aria-hidden />
-    </span>
-  )
+  return <span className={cn("min-w-0 truncate pr-3 text-[12.5px] tnum", TEXT[tone])}>{v}</span>
 }
 
 function Chip({ c, name }: { c: ReactNode; name: string }) {

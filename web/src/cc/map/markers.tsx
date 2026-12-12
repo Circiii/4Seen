@@ -316,7 +316,6 @@ function ZoneLabel({ id, name, at }: { id: string; name: string; at: Pt }) {
   // riscul zonei: acum sau, în prognoză, la pasul ales; în Live, zonele fără cameră sunt „fără date”
   const fut = useStore((s) => isFuture(s.view, s.fcStep, s.risk))
   const lv = useStore((s) => zoneRisk(s.risk, id, fut, s.fcStep).lv)
-  const val = useStore((s) => zoneRisk(s.risk, id, fut, s.fcStep).val)
   const people = useStore((s) => (s.mode === "live" ? (s.risk?.zones[id]?.people ?? null) : null))
   const live = useStore((s) => s.mode === "live")
   const sub =
@@ -328,9 +327,7 @@ function ZoneLabel({ id, name, at }: { id: string; name: string; at: Pt }) {
         ? people != null && lv >= 1
           ? `${nf(people, 0)} persoane`
           : null
-        : lv >= 2 && val != null
-          ? `${nf(val)} cazuri / 15 min`
-          : null
+        : null
   // zonele liniștite nu au etichetă; harta rămâne curată, ca în referință
   if (lv == null || (lv < 2 && !(live && lv != null))) return null
   return (

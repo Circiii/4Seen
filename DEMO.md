@@ -63,7 +63,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - Deschideți „Jurnal” din bara de sus: „detecție → alocare sub o secundă; totul are oră, pentru audit.” Se poate descărca CSV. Închideți-l.
 
 ### 1:20–2:10 · Anticipare (ML): „4seen = vedem înainte”
-- Setați ceasul pe 60× (meniul „OP” din dreapta sus). Cardul „Risc medical” din stânga arată cazurile medicale pe 15 minute în zona cea mai riscantă: linia plină e ce s-a întâmplat, iar dedesubt, „De ce: …”, sunt motivele modelului (oameni în zonă, densitate, temperatură, headliner în N min).
+- Setați ceasul pe 60× (meniul „OP” din dreapta sus). Cardul „Risc medical” din stânga arată cazurile medicale pe 15 minute în zona cea mai riscantă: linia plină e ce s-a întâmplat. Pe „Următoarea oră”, rândul de sub cifră devine „De ce: …”, motivele modelului (oameni în zonă, densitate, temperatură, headliner în N min).
   - „Un model LightGBM prezice câte cazuri medicale vor apărea în fiecare zonă în următoarele 15 minute, din densitate, temperatură, timpul până la headliner, alcool vândut prin cashless și alertele camerelor, și spune de ce (rândul «De ce»).”
 - Apăsați „Prognoză” în bara de sus (sau „Următoarea oră” în „Risc medical”). Harta derulează singură următoarea oră.
   - Zonele se colorează în turcoaz după riscul de atunci. În grafic apare prognoza punctată, cu vârful în chihlimbar. „Vârful apare înainte de headlinerul de la 23:00.”

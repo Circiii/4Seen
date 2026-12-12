@@ -274,7 +274,7 @@ export function ConeLayer() {
         layout={{ visibility: vis(on) }}
         paint={{
           "fill-color": ["match", st, "alert", rgba(p.crit), rgba(p.ink)],
-          "fill-opacity": ["match", st, "alert", 0.16, "off", 0.015, 0.045],
+          "fill-opacity": ["match", st, "alert", 0.16, "off", 0.01, 0.03],
         }}
       />
       <Layer
@@ -284,7 +284,7 @@ export function ConeLayer() {
         layout={{ visibility: vis(on), "line-join": "round" }}
         paint={{
           "line-color": ["match", st, "alert", rgba(p.crit), rgba(p.ink)],
-          "line-opacity": ["match", st, "alert", 0.85, "off", 0.14, 0.42],
+          "line-opacity": ["match", st, "alert", 0.85, "off", 0.1, 0.24],
           "line-width": 0.8,
         }}
       />

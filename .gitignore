@@ -12,3 +12,4 @@ captura_*.png
 # interfața: sursa e în web/, build-ul în static/app (inclus în repo)
 web/node_modules/
 web/dist/
+models/hf/

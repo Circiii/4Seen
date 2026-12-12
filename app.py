@@ -83,6 +83,7 @@ SEV = {"CĂDERE": 3, "CONFLICT": 3, "TURBULENȚĂ": 2, "CONTRA-FLUX": 1, "DENSIT
 
 INCIDENTS: dict[str, dict] = {}
 AUDIT: list[dict] = []
+CAPTION = {"on": False}  # --caption: descriere text a alertei (caption.py)
 SPEEDUP = {"move": 6.0}  # animația echipei pe hartă e accelerată ×6 (ETA afișat e cel real)
 
 # scenariu: ziua 3, caniculă, headliner Main Stage la 23:00
@@ -265,6 +266,8 @@ def create_incident(ev, simulated=False):
             with open(os.path.join(CLIPS, f"{iid}.jpg"), "wb") as fh:
                 fh.write(snap)
             inc["thumb"] = f"/static/clips/{iid}.jpg"
+            if CAPTION["on"]:
+                asyncio.ensure_future(add_caption(inc, snap))
 
         async def wait_clip():
             for _ in range(80):
@@ -278,6 +281,20 @@ def create_incident(ev, simulated=False):
           "alert", iid)
     dispatch(inc)
     return inc
+
+
+async def add_caption(inc, jpeg):
+    """Descrierea vine după alocare; dispecerizarea nu o așteaptă."""
+    try:
+        import caption
+        txt = await asyncio.get_running_loop().run_in_executor(
+            None, caption.describe, jpeg, inc["type"], inc["zone_name"])
+    except Exception as e:
+        print("caption error", e)
+        return
+    if txt:
+        inc["caption"] = txt
+        broadcast({"t": "incident", "i": public_inc(inc)})
 
 
 def dispatch(inc):
@@ -639,8 +656,11 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--down", type=float, default=3.0, help="secunde la sol până la alertă")
     ap.add_argument("--no-blur", action="store_true")
+    ap.add_argument("--caption", action="store_true", help="descriere text a alertei (Qwen3-VL-2B, opțional)")
     a = ap.parse_args()
     PORT = a.port
+    if a.caption:
+        CAPTION["on"] = True
     from cv import Camera
     for spec in a.cam:
         cid, rest = spec.split("=", 1)
@@ -658,5 +678,13 @@ if __name__ == "__main__":
                      blur=not a.no_blur, start_at=st)
         CAMERAS[cid] = cam
         cam.start()
+    if CAPTION["on"]:
+        def preload_caption():  # după ce camerele au primul cadru: încărcări simultane de modele pot bloca procesul
+            import caption
+            t0 = time.time()
+            while time.time() - t0 < 120 and any(c.fps == 0 for c in CAMERAS.values()):
+                time.sleep(1)
+            caption.preload()
+        threading.Thread(target=preload_caption, daemon=True).start()
     print(f"4seen: http://localhost:{PORT}  |  telefon: http://{lan_ip()}:{PORT}/echipa/M1")
     uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")

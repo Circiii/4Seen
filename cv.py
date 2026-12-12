@@ -10,6 +10,7 @@ from __future__ import annotations
 import collections
 import math
 import os
+import sys
 import threading
 import time
 
@@ -36,6 +37,12 @@ def pick_device():
 # acolo trecem pe rând prin model. Pe CUDA lacătul nu se folosește.
 _MODEL_LOCK = threading.Lock()
 
+# afișare separată de inferență: fiecare cadru primit e compus cu ultimul overlay cunoscut
+DISPLAY_FPS = 15  # maxim pe cameră
+DISPLAY_QUALITY = 75
+HEAD_GROW = 1.3  # capetele se mișcă între două inferențe: pixelăm o zonă cu 30% mai mare
+OVERLAY_MAX_AGE = 1.0  # fără inferență mai nouă de atât, nu mai afișăm (fețele n-ar mai fi acoperite sigur)
+
 
 def put_text(img, text, org, scale=0.55, color=(255, 255, 255), thick=1, bg=None):
     """cv2 nu desenează diacritice; le înlocuim pe overlay (UI-ul web le are)."""
@@ -45,6 +52,43 @@ def put_text(img, text, org, scale=0.55, color=(255, 255, 255), thick=1, bg=None
         (w, h), _ = cv2.getTextSize(t, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
         cv2.rectangle(img, (org[0] - 3, org[1] - h - 4), (org[0] + w + 3, org[1] + 4), bg, -1)
     cv2.putText(img, t, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
+
+
+class FrameSlot:
+    """Un singur loc pentru ultimul cadru: cel nou îl înlocuiește pe cel vechi (fără coadă, fără întârziere)."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.item = None
+
+    def put(self, item):
+        with self.cond:
+            self.item = item
+            self.cond.notify()
+
+    def take(self, timeout):
+        with self.cond:
+            if self.item is None:
+                self.cond.wait(timeout)
+            item, self.item = self.item, None
+            return item
+
+
+def open_capture(src):
+    """webcam (index): AVFoundation pe macOS, DirectShow pe Windows; link: FFmpeg cu timeout; altfel fișier."""
+    if isinstance(src, int):
+        api = cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_DSHOW if sys.platform == "win32" \
+            else cv2.CAP_ANY
+        cap = cv2.VideoCapture(src, api)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        return cap
+    if "://" in str(src):
+        cap = cv2.VideoCapture(src, cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000,
+                                                     cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000])
+        if cap.isOpened():
+            return cap
+    return cv2.VideoCapture(src)
 
 
 class Track:
@@ -69,9 +113,21 @@ class Track:
 
 class Camera(threading.Thread):
     def __init__(self, cam_id, source, zone, on_event, model_path="yolo11m-pose.pt", direction="right",
-                 view_area_m2=20.0, down_secs=2.0, imgsz=640, blur=True, realtime=True, start_at=0.0):
+                 view_area_m2=20.0, down_secs=2.0, imgsz=640, blur=True, realtime=True, start_at=0.0,
+                 kind="demo", label=None):
         super().__init__(daemon=True)
         self.cam_id, self.source, self.zone = cam_id, source, zone
+        # demo = clip din --cam; phone = cadre trimise de telefon; webcam / link = citite într-un fir separat
+        self.kind = kind
+        self.label = label or cam_id
+        self.slot = FrameSlot() if kind == "phone" else None  # cadrele JPEG primite de la telefon
+        self.infer = FrameSlot()  # cel mai nou cadru pentru inferență: (cadru, generație)
+        self.opened = threading.Event()  # webcam / link: prima încercare de deschidere s-a terminat
+        self.open_ok = None
+        self.paused = False
+        self.flow_vec = np.zeros(2)  # direcția dominantă a mișcării, mediată în timp
+        self.flow_deg = None  # aceeași, în grade, cu momentul ultimei măsurări
+        self.flow_t = 0.0
         self.on_event = on_event
         self.model_path = model_path
         self.direction = direction
@@ -84,7 +140,7 @@ class Camera(threading.Thread):
         self.tracks: dict[int, Track] = {}
         self.latest_jpeg = None
         self.jpeg_lock = threading.Lock()
-        self.ring = collections.deque()  # (t, jpeg bytes 640w)
+        self.ring = collections.deque()  # (t, JPEG) cadrele de afișat, pentru clipul alertei
         self.ring_secs = 14
         self.fps = 0.0
         self.persons = 0
@@ -111,6 +167,18 @@ class Camera(threading.Thread):
         self.vp_busy = False
         self.vp_last = 0.0
         self.vp_alert_t = 0.0
+        # afișare: generația scenei crește la tăieturi, pauze, semnal pierdut, reluarea clipului;
+        # un overlay e folosit doar pe cadre din aceeași generație (altfel capetele ar fi în alt loc)
+        self.gen = 0
+        self.gap_n = 0  # pauză / semnal pierdut: inferența o ia de la zero
+        self.loop_n = 0  # clipul demo a reluat de la început
+        self.overlay = None
+        self.view_seq = 0
+        self.view_fps = 0.0
+        self.on_view = None  # apelat după fiecare cadru de afișat nou (app.py trimite cadrul la /ws/view)
+        self._view_due = 0.0
+        self._view_last = 0.0
+        self._prev_small = None
 
     # ---------- utilitare ----------
     def _emit(self, typ, state, x, y, detail, tids=(), conf=0.8):
@@ -129,7 +197,8 @@ class Camera(threading.Thread):
         def work():
             while time.time() < t_event + post:
                 time.sleep(0.1)
-            frames = [(t, j) for t, j in list(self.ring) if t_event - pre <= t <= t_event + post]
+            with self.jpeg_lock:
+                frames = [(t, j) for t, j in self.ring if t_event - pre <= t <= t_event + post]
             if len(frames) < 5:
                 return
             import imageio_ffmpeg
@@ -137,6 +206,8 @@ class Camera(threading.Thread):
             fps = max(5, min(30, round(len(frames) / dur)))
             first = cv2.imdecode(np.frombuffer(frames[0][1], np.uint8), cv2.IMREAD_COLOR)
             h, w = first.shape[:2]
+            s = min(1.0, 640 / w)  # bufferul are cadrele de afișare (până la 1280 px); clipul rămâne la 640
+            w, h = round(w * s), round(h * s)
             w2, h2 = w - w % 2, h - h % 2
             tmp = path + ".tmp.mp4"
             gen = imageio_ffmpeg.write_frames(tmp, (w2, h2), fps=fps, codec="libx264", pix_fmt_out="yuv420p",
@@ -144,7 +215,10 @@ class Camera(threading.Thread):
                                               output_params=["-movflags", "+faststart"])
             gen.send(None)
             for _, j in frames:
-                f = cv2.imdecode(np.frombuffer(j, np.uint8), cv2.IMREAD_COLOR)[:h2, :w2]
+                f = cv2.imdecode(np.frombuffer(j, np.uint8), cv2.IMREAD_COLOR)
+                if s < 1.0:
+                    f = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)
+                f = f[:h2, :w2]
                 gen.send(cv2.cvtColor(f, cv2.COLOR_BGR2RGB).tobytes())
             gen.close()
             os.replace(tmp, path)
@@ -154,51 +228,162 @@ class Camera(threading.Thread):
         with self.jpeg_lock:
             return self.latest_jpeg
 
-    # ---------- bucla principală ----------
+    def view(self):
+        """(număr de ordine, JPEG) pentru ultimul cadru de afișat."""
+        with self.jpeg_lock:
+            return self.view_seq, self.latest_jpeg
+
+    def push(self, jpeg):
+        """Cadru JPEG de la telefon; dacă cel anterior n-a fost preluat încă, e înlocuit."""
+        self.slot.put(bytes(jpeg))
+
+    def stop(self):
+        self.running = False
+
+    def flow(self):
+        """Direcția dominantă a mulțimii în grade (0 = spre dreapta, 90 = în jos, în imagine) sau None."""
+        if self.status != "live" or self.flow_deg is None or time.time() - self.flow_t > 1.5:
+            return None
+        return self.flow_deg
+
+    def _reset_scene(self):
+        """După pauză sau semnal pierdut: cadrele noi nu se leagă de cele vechi (urme, flux, conflicte)."""
+        self.tracks.clear()
+        self.flow_hist.clear()
+        self.prev_gray = None
+        self.turb_hot = 0.0
+        self.fight_pairs.clear()
+        self.flow_vec = np.zeros(2)
+        self.flow_deg = None
+
+    # ---------- sursa de cadre (fir separat): afișare la fiecare cadru, inferența ia doar cel mai nou ----------
+    def _source(self):
+        try:
+            if self.kind == "phone":
+                self._push_source()
+            else:
+                self._cap_source()
+        except Exception as e:  # nu lăsăm camera „live” fără cadre
+            print(f"{self.cam_id}: sursa s-a oprit ({type(e).__name__}: {e})")
+            self._lost()
+
+    def _lost(self):
+        if self.status != "fără semnal":
+            self.status, self.fps, self.view_fps = "fără semnal", 0.0, 0.0
+            self.gen += 1
+            self.gap_n += 1
+            self._prev_small = None
+
+    def _cap_source(self):
+        """clip / webcam (--cam), webcam sau link: citire continuă; clipurile în timp real, la viteza lor."""
+        src = self.source
+        if self.kind == "demo" and str(src).isdigit():
+            src = int(src)
+        is_file = self.kind == "demo" and not isinstance(src, int)
+        while self.running:
+            cap = open_capture(src)
+            ok = cap.isOpened()
+            if not self.opened.is_set():
+                self.open_ok = ok
+                self.opened.set()
+            if not ok:
+                cap.release()
+                self._lost()
+                time.sleep(2.0)
+                continue
+            if is_file and self.start_at:
+                cap.set(cv2.CAP_PROP_POS_MSEC, self.start_at * 1000)
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            fps = fps if 1 <= fps <= 120 else 25
+            # timp real: clipurile demo (timpii de cădere sunt în secunde reale) și video-urile înregistrate
+            # dintr-un link (au durată, ex. YouTube); webcam și transmisiunile live vin oricum în ritmul lor
+            paced = (is_file and self.realtime) or (self.kind == "link" and cap.get(cv2.CAP_PROP_FRAME_COUNT) > 0)
+            t0, k = time.time(), 0
+            while self.running:
+                if self.paused:  # mod live: clipurile demo stau pe loc și nu mai folosesc GPU-ul
+                    if self.status != "pauză":
+                        self.status, self.view_fps = "pauză", 0.0
+                        self.gen += 1
+                        self.gap_n += 1
+                    time.sleep(0.2)
+                    t0, k = time.time(), 0
+                    continue
+                ok, frame = cap.read()
+                if not ok:
+                    if is_file:  # clipul s-a terminat: de la capăt, ca scenă nouă
+                        cap.set(cv2.CAP_PROP_POS_MSEC, self.start_at * 1000)
+                        self.gen += 1
+                        self.loop_n += 1
+                        t0, k = time.time(), 0
+                        continue
+                    break
+                if paced:
+                    k += 1
+                    dt = t0 + k / fps - time.time()
+                    if dt > 0:
+                        time.sleep(dt)
+                    elif dt < -0.25:  # rămânem în urmă: sărim cadre
+                        for _ in range(min(int(-dt * fps), 5)):
+                            cap.grab()
+                            k += 1
+                self._frame(frame)
+            cap.release()
+            if self.running:
+                self._lost()
+                time.sleep(1.0)  # reconectare
+
+    def _push_source(self):
+        """Telefon: cel mai nou JPEG primit; ~1 s fără cadre = „fără semnal”."""
+        while self.running:
+            item = self.slot.take(1.0)
+            if not self.running:
+                break
+            if item is None:
+                self._lost()
+                continue
+            frame = cv2.imdecode(np.frombuffer(item, np.uint8), cv2.IMREAD_COLOR)
+            if frame is not None:
+                self._frame(frame)
+
+    def _frame(self, frame):
+        """Cadru nou: îl dăm inferenței (doar cel mai nou contează) și îl compunem pentru afișare."""
+        if frame.shape[1] > 1280:
+            s = 1280 / frame.shape[1]
+            frame = cv2.resize(frame, None, fx=s, fy=s)
+        # tăietură de montaj / mișcare bruscă: capetele știute nu mai sunt valabile până la următoarea inferență
+        small = cv2.cvtColor(cv2.resize(frame, (80, 45), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        if self._prev_small is not None and cv2.absdiff(self._prev_small, small).mean() > 38:
+            self.gen += 1
+        self._prev_small = small
+        if self.status != "live":
+            self.status = "live"
+        self.infer.put((frame, self.gen))
+        self._show(frame, self.gen)
+
+    # ---------- bucla de inferență ----------
     def run(self):
+        if self.kind != "demo":  # webcam / link: aflăm repede dacă sursa se deschide
+            threading.Thread(target=self._source, daemon=True).start()
         from ultralytics import YOLO
         with _MODEL_LOCK:
             model = YOLO(self.model_path)
             dev = pick_device()
         serial = dev != 0
-        src = int(self.source) if str(self.source).isdigit() else self.source
-        is_file = not isinstance(src, int)
-        cap = cv2.VideoCapture(src, cv2.CAP_DSHOW) if not is_file else cv2.VideoCapture(src)
-        if not is_file:
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-        if is_file and self.start_at:
-            cap.set(cv2.CAP_PROP_POS_MSEC, self.start_at * 1000)
-        vid_fps = cap.get(cv2.CAP_PROP_FPS) or 25
-        self.status = "live"
+        if self.kind == "demo":  # clipul pornește când modelul e gata
+            threading.Thread(target=self._source, daemon=True).start()
+        seen_gap, seen_loop = self.gap_n, self.loop_n
         t_last = time.time()
-        t_video0, f_idx = time.time(), 0
         while self.running:
-            ok, frame = cap.read()
-            if not ok:
-                if is_file:
-                    cap.set(cv2.CAP_PROP_POS_MSEC, self.start_at * 1000)
-                    self.tracks.clear()
-                    t_video0, f_idx = time.time(), 0
-                    continue
-                self.status = "fără semnal"
-                time.sleep(0.2)
+            item = self.infer.take(1.0)
+            if item is None:
                 continue
-            if is_file and self.realtime:
-                # redăm în timp real (timpii de cădere sunt în secunde reale)
-                f_idx += 1
-                target = t_video0 + f_idx / vid_fps
-                dt = target - time.time()
-                if dt > 0:
-                    time.sleep(dt)
-                elif dt < -0.25:  # rămânem în urmă: sărim cadre
-                    skip = int(-dt * vid_fps)
-                    for _ in range(min(skip, 5)):
-                        cap.grab()
-                        f_idx += 1
-            if frame.shape[1] > 1280:
-                s = 1280 / frame.shape[1]
-                frame = cv2.resize(frame, None, fx=s, fy=s)
+            frame, gen = item
+            fresh = self.gap_n != seen_gap
+            if fresh:
+                self._reset_scene()
+            elif self.loop_n != seen_loop:
+                self.tracks.clear()
+            seen_gap, seen_loop = self.gap_n, self.loop_n
             self.last_frame = frame
             now = time.time()
             if serial:
@@ -211,20 +396,10 @@ class Camera(threading.Thread):
             self._process(frame, res, now)
             self.raw.append((now, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
             self._violence(now)
-            out = self._draw(frame, res, now)
-            ok2, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 78])
-            if ok2:
-                with self.jpeg_lock:
-                    self.latest_jpeg = jpg.tobytes()
-                small = cv2.resize(out, (640, int(out.shape[0] * 640 / out.shape[1])))
-                ok3, sj = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])
-                self.ring.append((now, sj.tobytes()))
-                while self.ring and now - self.ring[0][0] > self.ring_secs:
-                    self.ring.popleft()
-            dt = now - t_last
+            self.overlay = self._overlay(frame, res, now, gen)
+            if not fresh:  # după o pauză intervalul nu spune nimic despre fps
+                self.fps = 0.9 * self.fps + 0.1 * (1 / max(now - t_last, 1e-3))
             t_last = now
-            self.fps = 0.9 * self.fps + 0.1 * (1 / max(dt, 1e-3))
-        cap.release()
 
     # ---------- logica de detecție ----------
     def _process(self, frame, res, now):
@@ -469,6 +644,7 @@ class Camera(threading.Thread):
             self.flow_hist.clear()
             self.turb_hot = 0.0
             self.cut_t = now
+            self.flow_vec = np.zeros(2)
             return
         flow = cv2.calcOpticalFlowFarneback(self.prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
         self.prev_gray = gray
@@ -502,11 +678,21 @@ class Camera(threading.Thread):
             self.turb_base = 0.995 * self.turb_base + 0.005 * min(top, self.turb_base * 2)
         self.turb_index = top / max(self.turb_base, 1e-3)
         moving = mag > 0.3
+        u = np.zeros(2)
         if moving.sum() >= 4:
             v = mean_v[moving].mean(axis=0)
             n = np.linalg.norm(v)
             if n > 0.2:
                 self.dom_dir = (v[0] / n, v[1] / n)
+                # cât de coerentă e mișcarea (1 = toți în aceeași direcție, 0 = agitație în toate direcțiile)
+                u = v / n * min(1.0, n / (0.5 * mag[moving].mean()))
+        # direcția pentru interfață: medie pe ~1 s; dacă nu e stabilă, None
+        self.flow_vec = 0.85 * self.flow_vec + 0.15 * u
+        if np.linalg.norm(self.flow_vec) > 0.45:
+            self.flow_deg = int(round(math.degrees(math.atan2(self.flow_vec[1], self.flow_vec[0])))) % 360
+        else:
+            self.flow_deg = None
+        self.flow_t = now
         if self.turb_sens < 7.9 and self.turb_index > self.turb_sens and self.persons >= 5 \
                 and now - getattr(self, 'cut_t', 0) > 4:
             self.turb_hot += 1 / max(self.fps, 5)
@@ -518,11 +704,12 @@ class Camera(threading.Thread):
             self._emit("TURBULENȚĂ", "start", (ix + 0.5) / gw, (iy + 0.5) / gh,
                        f"mișcare haotică în mulțime (×{self.turb_index:.1f} față de normal)", [], 0.6)
 
-    # ---------- desen ----------
-    def _draw(self, frame, res, now):
-        out = frame.copy()
-        H, W = out.shape[:2]
-        # pixelare cap (fără fețe) — pe TOATE detecțiile din cadrul curent, nu doar pe urmele confirmate
+    # ---------- afișare ----------
+    def _overlay(self, frame, res, now, gen):
+        """Ce desenăm peste cadrele următoare, până la inferența următoare (copie, firul sursei doar o citește)."""
+        H, W = frame.shape[:2]
+        heads = []
+        # capetele TUTUROR detecțiilor din cadru (nu doar urmele confirmate), pentru pixelare
         if self.blur and res is not None and len(res.boxes):
             bx = res.boxes.xyxy.cpu().numpy()
             kk = res.keypoints.data.cpu().numpy() if res.keypoints is not None else [None] * len(bx)
@@ -544,47 +731,82 @@ class Camera(threading.Thread):
                     r = max(r, 10)
                 else:
                     hx, hy, r = (x1 + x2) / 2, y1 + 0.12 * bh, max(10, 0.16 * max(bw, bh))
-                a, b = int(max(0, hx - r)), int(max(0, hy - 1.2 * r))
-                c2, d = int(min(W, hx + r)), int(min(H, hy + 1.1 * r))
-                if c2 - a > 4 and d - b > 4:
-                    roi = out[b:d, a:c2]
-                    k = max(3, (c2 - a) // 10)
-                    roi = cv2.resize(cv2.resize(roi, (k, max(3, k * (d - b) // max(1, c2 - a))), interpolation=cv2.INTER_AREA),
-                                     (c2 - a, d - b), interpolation=cv2.INTER_NEAREST)
-                    out[b:d, a:c2] = roi
-        # aspect de cameră de supraveghere: imaginea aproape alb-negru, doar detecțiile rămân colorate
-        g = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
-        out = cv2.addWeighted(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), 0.88, out, 0.12, -6)
-        # turbulență
+                heads.append((float(hx - r), float(hy - 1.2 * r), float(hx + r), float(hy + 1.1 * r)))
+        turb = []
         pg = getattr(self, "pressure_grid", None)
-        if pg is not None and self.turb_base:
+        if pg is not None and self.turb_base and self.persons >= 4:
             norm = pg / (self.turb_base * self.turb_sens)
             gh, gw = pg.shape
-            ov = out.copy()
-            for iy in range(gh):
-                for ix in range(gw):
-                    v = norm[iy, ix]
-                    if v > 1.0 and self.persons >= 4:
-                        x1, y1 = int(ix * W / gw), int(iy * H / gh)
-                        x2, y2 = int((ix + 1) * W / gw), int((iy + 1) * H / gh)
-                        col = (0, 200, 255) if v < 1.6 else (0, 0, 255)
-                        cv2.rectangle(ov, (x1, y1), (x2, y2), col, -1)
-            out = cv2.addWeighted(ov, 0.18, out, 0.82, 0)
+            for iy, ix in zip(*np.nonzero(norm > 1.0)):
+                col = (0, 200, 255) if norm[iy, ix] < 1.6 else (0, 0, 255)
+                turb.append((ix / gw, iy / gh, (ix + 1) / gw, (iy + 1) / gh, col))
+        people = [(tr.kp, tr.box, tr.state, tr.label) for tr in list(self.tracks.values())
+                  if tr.box is not None and now - tr.last_seen <= 0.3]
+        return {"gen": gen, "t": now, "wh": (W, H), "heads": heads, "turb": turb, "people": people}
+
+    def _show(self, frame, gen):
+        """Cadrul de afișat (max DISPLAY_FPS): cadrul brut + ultimul overlay al inferenței, JPEG."""
+        now = time.time()
+        period = 1.0 / DISPLAY_FPS
+        if now < self._view_due - 0.25 * period:
+            return
+        ov = self.overlay
+        # fără inferență pe scena asta (încă) sau prea veche: nu arătăm nimic, fețele n-ar fi acoperite
+        if ov is None or ov["gen"] != gen or now - ov["t"] > OVERLAY_MAX_AGE:
+            return
+        self._view_due = max(self._view_due + period, now)
+        j = self._compose(frame, ov, now)
+        if j is None:
+            return
+        with self.jpeg_lock:
+            self.latest_jpeg = j
+            self.view_seq += 1
+            self.ring.append((now, j))
+            while self.ring and now - self.ring[0][0] > self.ring_secs:
+                self.ring.popleft()
+        if self._view_last:
+            self.view_fps = 0.9 * self.view_fps + 0.1 * (1 / max(now - self._view_last, 1e-3))
+        self._view_last = now
+        if self.on_view is not None:
+            self.on_view()
+
+    def _compose(self, frame, ov, now):
+        H, W = frame.shape[:2]
+        sx, sy = W / ov["wh"][0], H / ov["wh"][1]
+        # aspect de cameră de supraveghere: imaginea aproape alb-negru, doar detecțiile rămân colorate
+        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        out = cv2.addWeighted(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), 0.88, frame, 0.12, -6)
+        # pixelare cap (fără fețe) pe ultimele capete știute, mărite; cu cât overlay-ul e mai vechi, cu atât mai mult
+        grow = HEAD_GROW + 0.5 * min(1.0, now - ov["t"])
+        for a, b, c, d in ov["heads"]:
+            cx, cy = (a + c) / 2 * sx, (b + d) / 2 * sy
+            hw, hh = (c - a) / 2 * sx * grow, (d - b) / 2 * sy * grow
+            x1, y1, x2, y2 = int(max(0, cx - hw)), int(max(0, cy - hh)), int(min(W, cx + hw)), int(min(H, cy + hh))
+            if x2 - x1 > 4 and y2 - y1 > 4:
+                roi = out[y1:y2, x1:x2]
+                k = max(3, (x2 - x1) // 10)
+                roi = cv2.resize(cv2.resize(roi, (k, max(3, k * (y2 - y1) // max(1, x2 - x1))),
+                                            interpolation=cv2.INTER_AREA),
+                                 (x2 - x1, y2 - y1), interpolation=cv2.INTER_NEAREST)
+                out[y1:y2, x1:x2] = roi
+        # turbulență
+        for u1, v1, u2, v2, col in ov["turb"]:
+            x1, y1, x2, y2 = int(u1 * W), int(v1 * H), int(u2 * W), int(v2 * H)
+            roi = out[y1:y2, x1:x2]
+            out[y1:y2, x1:x2] = cv2.addWeighted(roi, 0.82, np.full_like(roi, col), 0.18, 0)
         # imagine curată: oamenii normali = schelet subțire, fără casete; doar alertele primesc casetă + etichetă
         sc = max(1, round(W / 640))
-        for tr in self.tracks.values():
-            if tr.box is None or now - tr.last_seen > 0.3:
-                continue
-            alert = tr.state != "ok"
-            col = COL.get(tr.state, COL["ok"])
-            kp = tr.kp
+        for kp, box, state, label in ov["people"]:
+            alert = state != "ok"
+            col = COL.get(state, COL["ok"])
             for a, b in SK:
                 if kp[a][2] > 0.3 and kp[b][2] > 0.3:
-                    cv2.line(out, (int(kp[a][0]), int(kp[a][1])), (int(kp[b][0]), int(kp[b][1])), col,
-                             2 * sc if alert else sc, cv2.LINE_AA)
+                    cv2.line(out, (int(kp[a][0] * sx), int(kp[a][1] * sy)), (int(kp[b][0] * sx), int(kp[b][1] * sy)),
+                             col, 2 * sc if alert else sc, cv2.LINE_AA)
             if alert:
-                x1, y1, x2, y2 = map(int, tr.box)
+                x1, y1, x2, y2 = int(box[0] * sx), int(box[1] * sy), int(box[2] * sx), int(box[3] * sy)
                 cv2.rectangle(out, (x1, y1), (x2, y2), col, 2 * sc, cv2.LINE_AA)
-                if tr.label:
-                    put_text(out, tr.label, (x1 + 4, max(18 * sc, y1 - 8)), 0.55 * sc, (255, 255, 255), sc, bg=col)
-        return out
+                if label:
+                    put_text(out, label, (x1 + 4, max(18 * sc, y1 - 8)), 0.55 * sc, (255, 255, 255), sc, bg=col)
+        ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, DISPLAY_QUALITY])
+        return jpg.tobytes() if ok else None

@@ -1,0 +1,1 @@
+import{n as e}from"./createLucideIcon-C_gqvbbr.js";var t=e();function n({className:e=``}){return(0,t.jsxs)(`span`,{className:`inline-flex items-center font-display text-[30px] leading-none tracking-[0.01em] ${e}`,children:[(0,t.jsx)(`span`,{className:`text-go`,children:`4`}),(0,t.jsx)(`span`,{children:`seen`})]})}export{n as t};

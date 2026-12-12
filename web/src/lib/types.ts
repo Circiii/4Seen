@@ -72,7 +72,16 @@ export interface CamState {
   turb: number
   direction: string
   count?: number
+  /** demo = clip din demo; phone / webcam / link = sursă live adăugată de voi */
+  kind?: "demo" | "phone" | "webcam" | "link"
+  label?: string
+  /** persoane pe m² în cadru */
+  density?: number
+  /** sensul dominant de mișcare, în grade (0 = dreapta, 90 = jos); null dacă nu se mișcă nimic clar */
+  flow?: number | null
 }
+
+export type Mode = "demo" | "live"
 
 export interface Kpi {
   incidente: number

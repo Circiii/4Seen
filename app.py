@@ -3,19 +3,25 @@
 Rulare:  .venv\\Scripts\\python app.py --cam cam1=0:foh   (webcam în zona „Fața scenei Main”)
          .venv\\Scripts\\python app.py --cam cam1=0:foh --cam cam2=videos\\crowd.mp4:main
 Deschide http://localhost:8765 (centru de comandă) și http://<ip-laptop>:8765/echipa/M1 pe telefon.
+Mod live: camera telefonului la https://<ip-laptop>:8766/camera (certificat auto-semnat, în .certs/).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import json
 import math
 import os
+import re
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
 import uuid
+from urllib.parse import quote, urlparse
 
 if sys.platform == "darwin":
     # macOS: lightgbm și torch aduc fiecare propriul OpenMP; torch trebuie încărcat primul (altfel segfault)
@@ -27,7 +33,7 @@ if sys.platform == "darwin":
 
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from risk import RiskModel, zone_features
@@ -46,7 +52,7 @@ async def no_cache(request, call_next):
     # demo: pagina și fișierele statice mereu proaspete (fără versiuni vechi din cache)
     resp = await call_next(request)
     p = request.url.path
-    if p == "/" or p.startswith("/echipa") or p.endswith(".html"):
+    if p == "/" or p.startswith("/echipa") or p == "/camera" or p.endswith(".html"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -55,6 +61,16 @@ risk_model = RiskModel()
 LOOP: asyncio.AbstractEventLoop | None = None
 CLIENTS: set[WebSocket] = set()
 CAMERAS: dict = {}
+
+# demo = clipurile din --cam; live = telefon, webcam, link. Fiecare mod își arată doar camerele lui.
+MODE = "demo"
+MAX_CAMS = 4  # câte camere încap în interfață, per mod
+PHONES: dict[str, WebSocket] = {}  # cid -> conexiunea telefonului care trimite cadre
+VIEWERS: dict[str, set] = {}  # cid -> evenimentele clienților /ws/view care așteaptă un cadru nou
+LIVE_SEQ = {"n": 0}
+OPTS = {"model": "yolo11m-pose.pt", "down": 3.0, "blur": True}  # din linia de comandă, pt camerele noi
+CROWD = {"on": False, "after": None}
+HTTPS_PORT: int | None = None
 
 # camera -> dreptunghiul din hartă pe care îl acoperă (metri)
 CAM_RECT = {"foh": (300, 68, 400, 122), "main": (250, 140, 450, 215), "s2": (552, 150, 632, 228),
@@ -124,6 +140,100 @@ def broadcast(msg):
         pass
 
 
+# ---------------- camere & moduri ----------------
+def visible(cam):
+    """Camerele demo se văd (și contează) doar în modul demo; telefon / webcam / link doar în modul live."""
+    return (cam.kind == "demo") == (MODE == "demo")
+
+
+def mode_cams():
+    return {k: c for k, c in list(CAMERAS.items()) if visible(c)}
+
+
+def live_cams():
+    return [c for c in list(CAMERAS.values()) if c.kind != "demo"]
+
+
+def cam_density(c):
+    """persoane/m²: detecțiile YOLO sau numărătoarea CLIP-EBC, dacă e mai mare (mulțime densă)"""
+    d = c.density
+    if c.crowd_count:
+        d = max(d, min(c.crowd_count / max(c.view_area_m2, 1), 8.0))
+    return d
+
+
+def cam_info(c):
+    return {"zone": c.zone, "fps": round(float(c.fps), 1), "persons": int(c.persons), "status": c.status,
+            "turb": round(float(c.turb_index), 2), "direction": c.direction, "count": int(c.crowd_count),
+            "kind": c.kind, "label": c.label, "density": round(float(cam_density(c)), 2), "flow": c.flow(),
+            "view_fps": round(float(c.view_fps), 1)}
+
+
+def set_mode(mode):
+    global MODE
+    changed = mode != MODE
+    MODE = mode
+    for c in list(CAMERAS.values()):
+        if c.kind == "demo":  # în modul live clipurile demo stau pe loc și nu mai folosesc GPU-ul
+            c.paused = mode == "live"
+            if c.paused:
+                c.status = "pauză"
+    if changed:
+        audit("Mod live: camere reale" if mode == "live" else "Mod demo: clipuri înregistrate", "info")
+        compute_risk()
+        broadcast({"t": "risk", **RISK})
+    broadcast(state_msg())
+
+
+def add_live_cam(cid, source, zone, kind, label):
+    from cv import Camera
+    cam = Camera(cid, source, zone, on_cv_event, model_path=OPTS["model"], direction="auto",
+                 down_secs=OPTS["down"], blur=OPTS["blur"], realtime=False, kind=kind, label=label)
+    CAMERAS[cid] = cam
+    cam.on_view = lambda: view_ready(cid)
+    cam.start()
+    if CROWD["on"]:
+        import crowd
+        crowd.start([cam], hz=0.33, after=CROWD["after"])  # o numărare la 3 s: mulțimea se schimbă lent, iar detectorul are nevoie de placa video
+    return cam
+
+
+YT_FORMAT = "best[height<=720]/best"
+
+
+def resolve_youtube(url):
+    """Linkul direct al fluxului YouTube (≤720p): modulul yt_dlp dacă există, altfel comanda yt-dlp."""
+    found = False
+    try:
+        import yt_dlp
+        found = True
+        opts = {"format": YT_FORMAT, "quiet": True, "no_warnings": True, "noplaylist": True}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        direct = info.get("url") or next((f["url"] for f in info.get("requested_formats") or [] if f.get("url")), None)
+        if direct:
+            return direct
+    except ImportError:
+        pass
+    except Exception as e:
+        print("yt_dlp:", str(e)[:200])
+    exe = shutil.which("yt-dlp")
+    if exe:
+        found = True
+        try:
+            r = subprocess.run([exe, "-g", "-f", YT_FORMAT, "--no-playlist", "--", url],
+                               capture_output=True, text=True, timeout=45)
+            lines = [x for x in r.stdout.splitlines() if x.startswith("http")]
+            if r.returncode == 0 and lines:
+                return lines[0]
+            print("yt-dlp:", r.stderr.strip()[-200:])
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print("yt-dlp:", e)
+    if not found:
+        raise RuntimeError("Pentru linkuri YouTube e nevoie de yt-dlp (pip install yt-dlp).")
+    raise RuntimeError("Nu pot citi linkul YouTube (video privat, șters sau yt-dlp prea vechi).")
+
+
 # ---------------- densitate & risc ----------------
 def live_zone_features():
     t = SCENARIO["t_min"]
@@ -134,8 +244,8 @@ def live_zone_features():
         n_alerts = sum(1 for i in INCIDENTS.values() if i["zone"] == zid and now - i["ts"] < 900)
         if n_alerts:
             live["alerte_cv_15min"] = float(n_alerts)
-        for cam in CAMERAS.values():
-            if cam.zone == zid and cam.status == "live":
+        for cam in list(CAMERAS.values()):
+            if cam.zone == zid and cam.status == "live" and visible(cam):  # pauză / fără semnal / ascunsă: nu contează
                 live["turbulenta"] = max(zone_features(zid, t, SCENARIO["day"])["turbulenta"],
                                          0.2 * max(0.0, cam.turb_index - 1))
                 if cam.crowd_count:  # numărătoarea CLIP-EBC / suprafața aproximativă a cadrului (rough)
@@ -226,6 +336,9 @@ def map_point(cam_zone, x, y):
 
 def on_cv_event(ev):
     """Apelat din firul camerei."""
+    cam = CAMERAS.get(ev.get("camera"))
+    if cam is not None and not visible(cam):  # camerele din celălalt mod nu deschid incidente
+        return
     if ev["state"] != "start":
         if ev["type"] == "CĂDERE":
             for inc in INCIDENTS.values():
@@ -257,7 +370,8 @@ def create_incident(ev, simulated=False):
     INCIDENTS[iid] = inc
     cam = CAMERAS.get(ev.get("camera"))
     if cam is None and simulated:  # incident simulat într-o zonă cu cameră: atașăm imaginile reale ale camerei
-        cam = next((c for c in CAMERAS.values() if c.zone == ev["zone"] and c.status == "live"), None)
+        cam = next((c for c in list(CAMERAS.values()) if c.zone == ev["zone"] and c.status == "live" and visible(c)),
+                   None)
         if cam is not None:
             inc["camera"] = cam.cam_id
     if cam is None:
@@ -457,9 +571,7 @@ def state_msg():
     return {"t": "state", "clock": clock_str(SCENARIO["t_min"]), "scenario": SCENARIO,
             "teams": {k: {kk: vv for kk, vv in v.items() if kk != "route"} | {"path": (v["route"] or {}).get("path")}
                       for k, v in TEAMS.items()},
-            "cams": {k: {"zone": c.zone, "fps": round(float(c.fps), 1), "persons": int(c.persons), "status": c.status,
-                         "turb": round(float(c.turb_index), 2), "direction": c.direction,
-                         "count": int(c.crowd_count)} for k, c in CAMERAS.items()},
+            "mode": MODE, "cams": {k: cam_info(c) for k, c in mode_cams().items()},
             "kpi": kpis()}
 
 
@@ -506,13 +618,26 @@ def team_page(tid: str):
     return FileResponse(os.path.join(APP_DIR, "team.html"))
 
 
+@app.get("/camera")
+def camera_page():
+    p = os.path.join(APP_DIR, "camera.html")
+    if not os.path.exists(p):
+        return PlainTextResponse("camera.html lipsește (static/app/camera.html)", 404)
+    return FileResponse(p)
+
+
 @app.get("/qr.svg")
-def qr_svg(team: str = "M1"):
+def qr_svg(team: str = "M1", cam: str | None = None):
     import io
     import qrcode
     import qrcode.image.svg
     from fastapi.responses import Response
-    img = qrcode.make(f"http://{lan_ip()}:{PORT}/echipa/{team}", image_factory=qrcode.image.svg.SvgPathImage, border=1)
+    if cam:  # pagina camerei pentru telefon, direct în zona dată (HTTPS: browserul cere asta pentru cameră)
+        base = f"https://{lan_ip()}:{HTTPS_PORT}" if HTTPS_PORT else f"http://{lan_ip()}:{PORT}"
+        url = f"{base}/camera?zone={quote(cam)}"
+    else:
+        url = f"http://{lan_ip()}:{PORT}/echipa/{team}"
+    img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=1)
     buf = io.BytesIO()
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml")
@@ -522,8 +647,93 @@ def qr_svg(team: str = "M1"):
 def api_init():
     return {"graph": graph.export(), "teams": TEAMS, "team_types": TEAM_TYPES,
             "incidents": [public_inc(i) for i in INCIDENTS.values()], "audit": AUDIT[-60:],
-            "risk": RISK, "cam_ids": list(CAMERAS), "cam_rect": CAM_RECT, "lan": lan_ip(), "port": PORT,
-            **state_msg()}
+            "risk": RISK, "cam_ids": list(mode_cams()), "cam_rect": CAM_RECT, "lan": lan_ip(), "port": PORT,
+            "https_port": HTTPS_PORT, **state_msg()}
+
+
+def fail(msg, code=400):
+    return JSONResponse({"ok": False, "error": msg}, code)
+
+
+LIMIT_MSG = f"Sunt deja {MAX_CAMS} camere live. Șterge una ca să adaugi alta."
+
+
+@app.post("/api/mode")
+async def api_mode(body: dict):
+    mode = body.get("mode")
+    if mode not in ("demo", "live"):
+        return fail("Mod necunoscut: alege „demo” sau „live”.")
+    set_mode(mode)
+    return {"ok": True, "mode": MODE}
+
+
+@app.post("/api/cams")
+async def api_cams_add(body: dict):
+    """Cameră live nouă: {"src": "webcam" | "webcam:1" | link rtsp/http/YouTube, "zone": ..., "label"?: ...}"""
+    src = str(body.get("src") or "").strip()
+    zone = body.get("zone") or "main"
+    label = str(body.get("label") or "").strip()[:40]
+    if zone not in ZONES:
+        return fail(f"Zonă necunoscută: {zone}.")
+    if len(live_cams()) >= MAX_CAMS:
+        return fail(LIMIT_MSG, 409)
+    if src == "webcam" or src.startswith("webcam:"):
+        idx = src.partition(":")[2] or "0"
+        if not idx.isdigit():
+            return fail("Webcam invalid: folosește „webcam” sau „webcam:1”.")
+        source, kind = int(idx), "webcam"
+        label = label or ("Camera laptopului" if source == 0 else f"Webcam {source}")
+    elif re.match(r"^(rtsps?|rtmp|https?)://", src, re.I):
+        kind, label = "link", label or "Stream"
+        host = (urlparse(src).hostname or "").lower()
+        if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
+            try:
+                source = await asyncio.get_running_loop().run_in_executor(None, resolve_youtube, src)
+            except RuntimeError as e:
+                return fail(str(e))
+        else:
+            source = src
+    else:
+        return fail("Sursă necunoscută: „webcam”, „webcam:1” sau un link rtsp / http / YouTube.")
+    if len(live_cams()) >= MAX_CAMS:  # între timp s-a mai conectat una
+        return fail(LIMIT_MSG, 409)
+    LIVE_SEQ["n"] += 1
+    while f"live{LIVE_SEQ['n']}" in CAMERAS:
+        LIVE_SEQ["n"] += 1
+    cid = f"live{LIVE_SEQ['n']}"
+    cam = add_live_cam(cid, source, zone, kind, label)
+    # așteptăm prima deschidere a sursei, ca să putem spune clar dacă nu merge
+    await asyncio.get_running_loop().run_in_executor(None, cam.opened.wait, 15)
+    if cam.open_ok is False:
+        cam.stop()
+        CAMERAS.pop(cid, None)
+        if kind == "webcam":
+            return fail("Nu pot deschide camera laptopului. Pe macOS permite accesul la cameră pentru aplicația din care "
+                        "rulezi serverul (Setări › Confidențialitate și securitate › Cameră), apoi încearcă din nou.")
+        return fail("Nu pot deschide linkul: verifică adresa și că transmisiunea e pornită.")
+    audit(f"Cameră adăugată: {label} — {ZONES[zone]['name']}", "info")
+    broadcast(state_msg())
+    return {"ok": True, "id": cid}
+
+
+@app.delete("/api/cams/{cid}")
+async def api_cams_del(cid: str):
+    cam = CAMERAS.get(cid)
+    if cam is None:
+        return fail("Camera nu există.", 404)
+    if cam.kind == "demo":
+        return fail("Camerele demo nu se șterg.")
+    cam.stop()
+    del CAMERAS[cid]
+    ws = PHONES.pop(cid, None)
+    if ws is not None:  # telefonul află că a fost oprit și nu se mai reconectează (cod 4000)
+        try:
+            await ws.close(code=4000, reason="camera ștearsă")
+        except Exception:
+            pass
+    audit(f"Cameră ștearsă: {cam.label}", "info")
+    broadcast(state_msg())
+    return {"ok": True}
 
 
 @app.post("/api/team/{tid}/{action}")
@@ -638,6 +848,124 @@ async def ws_ep(ws: WebSocket):
         CLIENTS.discard(ws)
 
 
+@app.websocket("/ws/cam/{cid}")
+async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = ""):
+    """Camera telefonului: primește cadre JPEG (binar) și răspunde o dată pe secundă cu ce vede serverul.
+    Refuzurile vin ca {"error": ...} urmat de închidere cu codul 4000 (nu are rost reconectarea)."""
+    await ws.accept()
+    cam = CAMERAS.get(cid)
+    err = None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", cid):
+        err = "Id de cameră invalid."
+    elif zone not in ZONES:
+        err = f"Zonă necunoscută: {zone}."
+    elif cam is not None and cam.kind != "phone":
+        err = f"Id-ul {cid} e deja folosit de altă cameră."
+    elif cam is None and len(live_cams()) >= MAX_CAMS:
+        err = LIMIT_MSG
+    if err:
+        await ws.send_json({"error": err})
+        await ws.close(code=4000, reason="refuzat")
+        return
+    label = label.strip()[:40]
+    if cam is None:
+        cam = add_live_cam(cid, "push", zone, "phone", label or "Telefon")
+        audit(f"Cameră adăugată: {cam.label} — {ZONES[zone]['name']}", "info")
+    else:  # același telefon revine (rețea instabilă, pagină reîncărcată)
+        cam.zone = zone
+        if label:
+            cam.label = label
+    old = PHONES.get(cid)
+    PHONES[cid] = ws
+    if old is not None:  # o conexiune mai veche cu același id (alt tab): o închidem
+        try:
+            await old.close(code=4000, reason="conexiune nouă")
+        except Exception:
+            pass
+    broadcast(state_msg())
+
+    async def report():
+        try:
+            while True:
+                await asyncio.sleep(1.0)
+                await ws.send_json({"persons": int(cam.persons), "count": int(cam.crowd_count),
+                                    "fps": round(float(cam.fps), 1), "view_fps": round(float(cam.view_fps), 1),
+                                    "status": cam.status})
+        except Exception:  # conexiunea s-a închis
+            pass
+
+    task = asyncio.ensure_future(report())
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            if msg.get("bytes"):
+                cam.push(msg["bytes"])
+    except Exception:
+        pass
+    finally:
+        task.cancel()
+        if PHONES.get(cid) is ws:
+            del PHONES[cid]
+            if CAMERAS.get(cid) is cam:  # păstrăm camera: telefonul se poate reconecta
+                cam.status = "fără semnal"
+                broadcast(state_msg())
+
+
+def view_ready(cid):
+    """Din firul camerei, după fiecare cadru de afișat nou: trezim clienții /ws/view ai camerei."""
+    if LOOP is not None and VIEWERS.get(cid):
+        try:
+            LOOP.call_soon_threadsafe(_wake_viewers, cid)
+        except RuntimeError:
+            pass
+
+
+def _wake_viewers(cid):
+    for ev in list(VIEWERS.get(cid, ())):
+        ev.set()
+
+
+@app.websocket("/ws/view/{cid}")
+async def ws_view(ws: WebSocket, cid: str):
+    """Imaginea camerei: fiecare cadru nou de afișat (JPEG) ca mesaj binar, imediat ce există.
+    Un client lent primește direct cel mai nou cadru (nu se adună coadă). Cameră necunoscută sau
+    ștearsă: închidere cu codul 4004."""
+    await ws.accept()
+    cam = CAMERAS.get(cid)
+    if cam is None:
+        await ws.close(code=4004, reason="camera necunoscută")
+        return
+    ev = asyncio.Event()
+    VIEWERS.setdefault(cid, set()).add(ev)
+
+    async def until_closed():  # mesajele clientului nu contează, doar închiderea
+        while (await ws.receive())["type"] != "websocket.disconnect":
+            pass
+
+    closed = asyncio.ensure_future(until_closed())
+    last = 0
+    try:
+        while not closed.done() and CAMERAS.get(cid) is cam:
+            seq, jpg = cam.view()
+            if seq != last and jpg is not None:
+                last = seq
+                await ws.send_bytes(jpg)  # așteaptă dacă bufferul de trimitere e plin, apoi luăm cel mai nou
+                continue
+            ev.clear()
+            woke = asyncio.ensure_future(ev.wait())
+            await asyncio.wait({woke, closed}, timeout=1.0, return_when=asyncio.FIRST_COMPLETED)
+            woke.cancel()
+        if not closed.done():  # camera a fost ștearsă
+            await ws.close(code=4004, reason="camera ștearsă")
+    except Exception:
+        pass
+    finally:
+        closed.cancel()
+        VIEWERS.get(cid, set()).discard(ev)
+
+
 def lan_ip():
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -647,6 +975,93 @@ def lan_ip():
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+CERTS = os.path.join(HERE, ".certs")
+
+
+def ensure_cert(lan):
+    """Certificat auto-semnat pentru HTTPS (browserul telefonului dă acces la cameră doar pe HTTPS).
+    Se refolosește din .certs/; se reface dacă s-a schimbat IP-ul din rețea. -> (cert, cheie) sau None."""
+    crt, key, tag = (os.path.join(CERTS, n) for n in ("cert.pem", "key.pem", "san.txt"))
+    ips = list(dict.fromkeys(["127.0.0.1", lan]))
+    san = ",".join(["DNS:localhost"] + [f"IP:{ip}" for ip in ips])
+    try:
+        with open(tag, encoding="utf-8") as fh:
+            if fh.read().strip() == san and os.path.exists(crt) and os.path.exists(key):
+                return crt, key
+    except OSError:
+        pass
+    os.makedirs(CERTS, exist_ok=True)
+    try:
+        _cert_cryptography(crt, key, ips)
+    except Exception as e1:
+        try:
+            _cert_openssl(crt, key, san)
+        except Exception as e2:
+            print(f"HTTPS dezactivat: nu pot genera certificatul (cryptography: {type(e1).__name__}; "
+                  f"openssl: {str(e2)[:80]})", flush=True)
+            return None
+    with open(tag, "w", encoding="utf-8") as fh:
+        fh.write(san)
+    return crt, key
+
+
+def _cert_cryptography(crt, key, ips):
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+    k = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "4seen")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    alt = [x509.DNSName("localhost")] + [x509.IPAddress(ipaddress.ip_address(ip)) for ip in ips]
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=397))
+            .add_extension(x509.SubjectAlternativeName(alt), critical=False)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .sign(k, hashes.SHA256()))
+    with open(crt, "wb") as fh:
+        fh.write(cert.public_bytes(serialization.Encoding.PEM))
+    fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                 serialization.NoEncryption()))
+
+
+def _cert_openssl(crt, key, san):
+    exe = shutil.which("openssl")
+    if not exe:
+        raise RuntimeError("lipsește")
+    r = subprocess.run([exe, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", crt,
+                        "-days", "397", "-subj", "/CN=4seen", "-addext", f"subjectAltName={san}",
+                        "-addext", "extendedKeyUsage=serverAuth"], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip()[-120:])
+    os.chmod(key, 0o600)
+
+
+async def serve(http, https):
+    """HTTP și HTTPS în aceeași buclă; doar HTTP rulează pornirea aplicației (ticker-ul), HTTPS are lifespan="off"."""
+    task = None
+    if https is not None:
+        async def run_https():
+            global HTTPS_PORT
+            try:
+                await https.serve()
+            except SystemExit:  # port ocupat: rămânem doar pe HTTP
+                print(f"HTTPS dezactivat: portul {HTTPS_PORT} e ocupat", flush=True)
+                HTTPS_PORT = None
+        task = asyncio.ensure_future(run_https())
+    try:
+        await http.serve()
+    finally:
+        if task is not None:
+            https.should_exit = True
+            await task
 
 
 PORT = 8765
@@ -663,8 +1078,11 @@ if __name__ == "__main__":
     ap.add_argument("--no-blur", action="store_true")
     ap.add_argument("--crowd", action="store_true", help="numărare mulțime densă (CLIP-EBC, opțional)")
     ap.add_argument("--caption", action="store_true", help="descriere text a alertei (Qwen3-VL-2B, opțional)")
+    ap.add_argument("--https-port", type=int, default=None,
+                    help="HTTPS pentru camera telefonului (implicit port+1, 0 = fără HTTPS)")
     a = ap.parse_args()
     PORT = a.port
+    OPTS.update(model=a.model, down=a.down, blur=not a.no_blur)
     if a.caption:
         CAPTION["on"] = True
     from cv import Camera
@@ -680,17 +1098,22 @@ if __name__ == "__main__":
             src, zone, d, st = ":".join(parts[:-2]), parts[-2], parts[-1], 0.0
         else:
             src, zone, d, st = ":".join(parts[:-3]), parts[-3], parts[-2], float(parts[-1])
+        label = ("Camera laptopului" if src == "0" else f"Webcam {src}") if src.isdigit() \
+            else os.path.splitext(os.path.basename(src))[0]
         cam = Camera(cid, src, zone, on_cv_event, model_path=a.model, direction=d, down_secs=a.down,
-                     blur=not a.no_blur, start_at=st)
+                     blur=not a.no_blur, start_at=st, kind="demo", label=label)
         CAMERAS[cid] = cam
+        cam.on_view = lambda c=cid: view_ready(c)
         cam.start()
-    if a.crowd and CAMERAS:
+    if a.crowd:
         import crowd
         after = None
         if CAPTION["on"]:
             import caption
             after = caption.loaded
-        crowd.start(list(CAMERAS.values()), hz=0.25, after=after)  # mulțimea se schimbă lent; o numărare la 4 s per cameră
+        CROWD.update(on=True, after=after)  # și pentru camerele live adăugate mai târziu
+        if CAMERAS:
+            crowd.start(list(CAMERAS.values()), hz=0.25, after=after)  # mulțimea se schimbă lent; o numărare la 4 s per cameră
     if CAPTION["on"]:
         def preload_caption():  # după ce camerele au primul cadru: încărcări simultane de modele pot bloca procesul
             import caption
@@ -699,5 +1122,21 @@ if __name__ == "__main__":
                 time.sleep(1)
             caption.preload()
         threading.Thread(target=preload_caption, daemon=True).start()
-    print(f"4seen: http://localhost:{PORT}  |  telefon: http://{lan_ip()}:{PORT}/echipa/M1")
-    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
+    lan = lan_ip()
+    hp = PORT + 1 if a.https_port is None else a.https_port
+    cert = ensure_cert(lan) if hp else None
+    HTTPS_PORT = hp if cert else None
+    print(f"4seen: http://localhost:{PORT}  |  telefon: http://{lan}:{PORT}/echipa/M1")
+    if HTTPS_PORT:
+        print(f"camera telefonului: https://{lan}:{HTTPS_PORT}/camera")
+    http_cfg = uvicorn.Config(app, host="0.0.0.0", port=PORT, log_level="warning")
+    https_srv = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=HTTPS_PORT, log_level="warning", lifespan="off",
+                                              ssl_certfile=cert[0], ssl_keyfile=cert[1])) if HTTPS_PORT else None
+    main = serve(uvicorn.Server(http_cfg), https_srv)
+    try:
+        if sys.version_info >= (3, 12):
+            asyncio.run(main, loop_factory=http_cfg.get_loop_factory())
+        else:
+            asyncio.run(main)
+    except KeyboardInterrupt:
+        pass

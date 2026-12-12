@@ -19,3 +19,7 @@ pillow==13.0.0
 # opționale (doar pentru --crowd): numărare mulțime densă cu CLIP-EBC (greutățile se descarcă din Hugging Face)
 huggingface_hub==2.7.0
 safetensors==0.8.0
+
+# opționale (mod live): linkuri YouTube ca sursă de cameră; certificat HTTPS pentru camera telefonului (altfel se folosește comanda openssl)
+yt-dlp  # fără versiune fixă: YouTube se schimbă des, yt-dlp trebuie ținut la zi
+cryptography==50.0.0

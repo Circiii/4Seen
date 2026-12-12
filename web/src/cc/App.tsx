@@ -6,11 +6,13 @@ import { MapView } from "./MapView"
 import { Teams } from "./Teams"
 import { IncidentPanel } from "./IncidentPanel"
 import { Forecast } from "./Forecast"
+import { CameraPanel } from "./CameraPanel"
 
 export function App() {
   const ready = useStore((s) => s.ready)
   const lastNew = useStore((s) => s.lastNew)
   const view = useStore((s) => s.view)
+  const camFocus = useStore((s) => s.camFocus)
 
   useEffect(() => {
     if (lastNew) beep(2)
@@ -34,10 +36,12 @@ export function App() {
         <main className="flex min-h-0 min-w-0 flex-col">
           <MapView />
         </main>
-        {/* un singur panou, după situație: prognoza la cerere, altfel incidentul activ (sau liniștea) și echipele */}
-        <aside className="flex min-h-0 flex-col border-l border-edge bg-s1" aria-label={view === "next" ? "Prognoză" : "Incidente și echipe"}>
+        {/* un singur panou, după situație: prognoza, datele unei camere, altfel incidentul activ (sau liniștea) și echipele */}
+        <aside className="flex min-h-0 flex-col border-l border-edge bg-s1" aria-label={view === "next" ? "Prognoză" : camFocus ? "Camera" : "Incidente și echipe"}>
           {view === "next" ? (
             <Forecast />
+          ) : camFocus ? (
+            <CameraPanel id={camFocus} />
           ) : (
             <>
               <IncidentPanel />

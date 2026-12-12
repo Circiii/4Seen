@@ -68,16 +68,16 @@ Sursa: `eval/RESULTS.md` (script `eval_clips.py`). Clipurile rulează în timp r
 
 ## Rulare
 
-Demo cu patru camere din clipuri reale de festival:
+Demo cu patru camere din filmări reale de festival:
 
 ```powershell
 cd Hackstage_SanFrancisco
-.\.venv\Scripts\python app.py --cam cam1=videos\demo\scena.mp4:foh:off --cam cam2=videos\demo\multime.mp4:main:off --cam cam3=videos\demo\intrare.mp4:entr:off --cam cam4=videos\demo\cadere.mp4:camp:off
+.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\scena.mp4:foh:off --cam cam2=videos\real\multime.mp4:main:off --cam cam3=videos\real\intrare.mp4:entr:off --cam cam4=videos\real\cadere.mp4:s2:off
 ```
 
 În Git Bash, aceleași patru camere pornesc cu `./demo.sh`.
 
-- CAM1 scena (`foh`), CAM2 mulțime (`main`), CAM3 intrare (`entr`), CAM4 cădere în camping (`camp`).
+- CAM1 fața scenei (`foh`), CAM2 mulțimea de la Main Stage (`main`), CAM3 intrare (`entr`), CAM4 Scena 2 (`s2`).
 - Centrul de comandă: http://localhost:8765
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.
 - Alte echipe: M2, M3 (medici); S1, S2, S3 (securitate); W1, W2 (stewarzi).
@@ -95,15 +95,25 @@ cd Hackstage_SanFrancisco
 
 Ce nu e în repo:
 
-- Clipurile din `videos/demo/` (licențe Pexels / Mixkit, vezi `eval/SOURCES.md`). Orice video sau webcam (`0`) merge ca sursă.
+- Clipurile din `videos/real/` (filmări de pe YouTube, doar pentru demo; sursele în `videos/real/SURSE.md`). Orice video sau webcam (`0`) merge ca sursă.
 - Ponderile modelului de bătăi: `models/rwf2000_r3d18.pth`, de pe Hugging Face, `Abdullahtahir11/rwf2000-violence-detection-3dresnet`. Se descarcă separat. Fără ele, conflictul folosește doar scheletul.
+
+## Mod Live: camera voastră
+
+Comutatorul „Demo / Live” din bara de sus. În Live, clipurile demo se opresc și rămân doar camerele adăugate de voi; incidentele de test și viteza ceasului dispar. Totul se analizează pe loc: oameni în cadru, densitate, turbulență, sensul de mers, căderi, contra-flux, conflicte.
+
+- **Telefonul ca cameră** (întârziere mică, doar Wi-Fi local): „Adaugă cameră” → „Telefon” → scanați codul QR. Pagina e pe HTTPS (portul serverului + 1, certificat generat local în `.certs/`), pentru că browserul dă acces la cameră doar pe HTTPS. La primul acces telefonul arată un avertisment de certificat: „Continuă”. Apoi „Pornește camera”.
+- **Camera laptopului**: „Adaugă cameră” → „Laptop” (sau iPhone conectat ca webcam).
+- **Link**: live de pe YouTube, cameră IP `rtsp://…` sau o aplicație de cameră IP pe telefon.
+- Maximum 4 camere pe hartă. Apăsați pe o cameră ca să vedeți datele ei în panoul din dreapta; de acolo o și scoateți.
 
 ## Interfața
 
 Aplicația din `web/` e scrisă în React + TypeScript + Tailwind + shadcn/ui, construită cu Vite.
 
-- Bara de sus: „Incident de test” (meniu cu incidentele de test și „Resetează demo”), „Telefon” (codul QR pentru telefonul lui M1), „Jurnal”, comutatorul de viteză 1× / 20× / 60×.
-- Build-ul e în `static/app/` și este inclus în repo. FastAPI îl servește la `/` și la `/echipa/{id}`. Laptopul de demo nu are nevoie de Node.
+- Bara de sus: „Demo / Live”, „Acum / Următoarea oră”, „Incident de test” (în Demo), „Adaugă cameră” (în Live), „Telefon” (codul QR pentru telefonul lui M1), „Jurnal”.
+- Harta: fiecare cameră stă în colțul cel mai apropiat de locul ei, legată cu o linie. Panoul din dreapta arată, pe rând: incidentul activ și echipele, datele unei camere sau prognoza.
+- Build-ul e în `static/app/` și este inclus în repo. FastAPI îl servește la `/`, `/echipa/{id}` și `/camera`. Laptopul de demo nu are nevoie de Node.
 - Rebuild după orice schimbare în `web/`:
 
 ```powershell
@@ -115,7 +125,7 @@ npm run build
 - Mod dev, cu reîncărcare la salvare:
   1. Pornește serverul Python pe portul 8770: `.\.venv\Scripts\python app.py --port 8770 --cam ...`
   2. În `web/`, rulează `npm run dev`.
-  3. Deschide http://localhost:5173. Vite trimite `/api`, `/ws`, `/stream`, `/qr.svg` și `/static/clips` către `localhost:8770` (vezi `web/vite.config.ts`).
+  3. Deschide http://localhost:5173. Vite trimite `/api`, `/ws`, `/stream`, `/snap`, `/qr.svg` și `/static/clips` către `localhost:8770` (vezi `web/vite.config.ts`).
 
 ## Surse și licențe
 

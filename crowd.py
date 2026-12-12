@@ -159,18 +159,20 @@ class Counter:
 
 _counter: Counter | None = None
 _failed = False
+_load_lock = threading.Lock()  # camerele live pornesc numărarea mai târziu: modelul se încarcă o singură dată
 
 
 def _get():
     global _counter, _failed
-    if _counter is None and not _failed:
-        try:
-            t0 = time.time()
-            _counter = Counter()
-            print(f"crowd: CLIP-EBC ViT-B/16 pe {_counter.dev} ({time.time() - t0:.0f}s)")
-        except Exception as e:  # lipsă pachet, fără greutăți, memorie
-            _failed = True
-            print(f"crowd: dezactivat ({type(e).__name__}: {str(e)[:120]})")
+    with _load_lock:
+        if _counter is None and not _failed:
+            try:
+                t0 = time.time()
+                _counter = Counter()
+                print(f"crowd: CLIP-EBC ViT-B/16 pe {_counter.dev} ({time.time() - t0:.0f}s)")
+            except Exception as e:  # lipsă pachet, fără greutăți, memorie
+                _failed = True
+                print(f"crowd: dezactivat ({type(e).__name__}: {str(e)[:120]})")
     return _counter
 
 
@@ -181,7 +183,8 @@ def _loop(cam, hz):
     while cam.running:
         t0 = time.time()
         fr = getattr(cam, "last_frame", None)
-        if fr is not None:
+        # în pauză sau fără semnal cadrul e vechi: nu-l mai numărăm
+        if fr is not None and cam.status == "live" and not getattr(cam, "paused", False):
             try:
                 n, dm = c.count(fr)
                 cam.crowd_count, cam.crowd_map = int(round(n)), dm

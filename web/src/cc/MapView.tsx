@@ -26,6 +26,7 @@ export function MapView() {
   const view = useStore((s) => s.view)
   const setView = useStore((s) => s.setView)
   const clock = useStore((s) => s.clock)
+  const mode = useStore((s) => s.mode)
   const [size, setSize] = useState({ w: 0, h: 0 })
   useNow(1000)
 
@@ -154,7 +155,27 @@ export function MapView() {
         )}
       </AnimatePresence>
 
+      {mode === "live" && camIds.length === 0 && <LiveEmpty />}
+
       <Legend future={future} />
+    </div>
+  )
+}
+
+/** modul live fără camere: codul pentru telefon direct pe hartă */
+function LiveEmpty() {
+  const lan = useStore((s) => s.lan)
+  const httpsPort = useStore((s) => s.httpsPort)
+  return (
+    <div className="absolute top-1/2 left-1/2 flex w-[420px] -translate-x-1/2 -translate-y-1/2 items-center gap-5 rounded-[12px] border border-edge-2 bg-bp-bg p-5">
+      <img src="/qr.svg?cam=main" alt="Cod QR pentru camera telefonului" width={132} height={132} className="size-[132px] shrink-0 rounded-md bg-white p-1.5" />
+      <div className="min-w-0">
+        <h2 className="font-display text-[28px] leading-none uppercase">Nicio cameră live</h2>
+        <p className="mt-2 text-[13px] leading-snug text-ink-2">
+          Scanați codul cu telefonul și îndreptați-l spre mulțime. Pentru altă zonă, camera laptopului sau un link: „Adaugă cameră”.
+        </p>
+        {httpsPort && <p className="mt-2 font-mono text-[11px] break-all text-ink-3">https://{lan}:{httpsPort}/camera</p>}
+      </div>
     </div>
   )
 }

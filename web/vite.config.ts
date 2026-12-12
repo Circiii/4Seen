@@ -19,6 +19,7 @@ export default defineConfig({
       input: {
         index: resolve(import.meta.dirname, "index.html"),
         team: resolve(import.meta.dirname, "team.html"),
+        camera: resolve(import.meta.dirname, "camera.html"),
       },
     },
   },
@@ -28,6 +29,7 @@ export default defineConfig({
       "/api": API,
       "/qr.svg": API,
       "/stream": API,
+      "/snap": API,
       "/static/clips": API,
       "/ws": { target: API, ws: true },
     },

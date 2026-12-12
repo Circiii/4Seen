@@ -54,6 +54,8 @@ export function CamFeed({ id, box, alert }: { id: string; box: { left: number; t
   const c = useStore((s) => s.cams[id])
   const zones = useStore((s) => s.graph!.zones)
   const setFocus = useStore((s) => s.setFocus)
+  const setCamFocus = useStore((s) => s.setCamFocus)
+  const open = useStore((s) => s.camFocus === id)
   const live = c?.status === "live"
   const crit = alert && TYPE_TONE[alert.type] === "crit"
   const n = c?.count || c?.persons
@@ -61,18 +63,24 @@ export function CamFeed({ id, box, alert }: { id: string; box: { left: number; t
   return (
     <figure
       className={`group absolute overflow-hidden rounded-[10px] bg-s2 transition-[left,top,width,height,box-shadow] duration-500 ease-out-expo ${
-        alert ? (crit ? "ring-2 ring-crit" : "ring-2 ring-warn") : "ring-1 ring-edge-2"
+        alert ? (crit ? "ring-2 ring-crit" : "ring-2 ring-warn") : open ? "ring-2 ring-ink" : "ring-1 ring-edge-2 hover:ring-ink/50"
       }`}
       style={box}
     >
       <LiveImg id={id} alt={`Camera ${id.toUpperCase()}, ${c ? zones[c.zone]?.name : ""}`} className={`size-full object-cover ${live ? "" : "invisible"}`} />
-      {!live && <div className="absolute inset-0 grid place-items-center text-[12px] text-ink-3">Fără semnal</div>}
+      {!live && <div className="absolute inset-0 grid place-items-center text-[12px] text-ink-3">{c?.status === "pauză" ? "Pauză" : "Fără semnal"}</div>}
+      <button
+        className="absolute inset-0 cursor-pointer"
+        onClick={() => setCamFocus(open ? null : id)}
+        aria-label={`Datele camerei ${id.toUpperCase()}`}
+        aria-pressed={open}
+      />
 
-      <figcaption className="absolute inset-x-0 top-0 flex items-start gap-1.5 p-1.5 text-[12px]">
+      <figcaption className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-1.5 p-1.5 text-[12px]">
         {alert ? (
           <button
             onClick={() => setFocus(alert.id)}
-            className={`flex h-6 items-center gap-1.5 rounded-md px-2 font-semibold text-black ${crit ? "bg-crit" : "bg-warn"}`}
+            className={`pointer-events-auto flex h-6 items-center gap-1.5 rounded-md px-2 font-semibold text-black ${crit ? "bg-crit" : "bg-warn"}`}
           >
             {id.toUpperCase()} · {TYPE_LABEL[alert.type]}
             <span className="font-mono font-medium tnum opacity-70">{ago(alert.ts)}</span>
@@ -96,35 +104,88 @@ export function CamFeed({ id, box, alert }: { id: string; box: { left: number; t
   )
 }
 
-/** imaginea live: cadre cerute pe rând (~9 pe secundă), fără să țină o conexiune deschisă */
-function LiveImg({ id, alt, className }: { id: string; alt: string; className: string }) {
-  const ref = useRef<HTMLImageElement>(null)
+/**
+ * Imaginea live. Serverul împinge fiecare cadru pe /ws/view/{id} imediat ce există (cu detecțiile ultimei analize
+ * desenate peste), iar noi îl desenăm pe un canvas: decodare în afara firului principal, fără pâlpâire.
+ * Dacă serverul nu are /ws/view, cerem cadre pe rând de la /snap.
+ */
+export function LiveImg({ id, alt, className }: { id: string; alt: string; className: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     let alive = true
-    let url = ""
-    ;(async () => {
+    let ws: WebSocket | null = null
+    let fails = 0
+    let pending = false
+    let next: Blob | null = null
+
+    const draw = async (b: Blob) => {
+      // desenăm doar cel mai nou cadru; dacă vin mai repede decât le decodăm, le sărim pe cele vechi
+      if (pending) {
+        next = b
+        return
+      }
+      pending = true
+      try {
+        const bmp = await createImageBitmap(b)
+        const c = ref.current
+        if (c && alive) {
+          if (c.width !== bmp.width || c.height !== bmp.height) {
+            c.width = bmp.width
+            c.height = bmp.height
+          }
+          c.getContext("2d")!.drawImage(bmp, 0, 0)
+        }
+        bmp.close()
+      } catch {
+        // cadru stricat: îl ignorăm
+      }
+      pending = false
+      if (next) {
+        const n = next
+        next = null
+        draw(n)
+      }
+    }
+
+    const poll = async () => {
       while (alive) {
         const t0 = performance.now()
         try {
           const r = await fetch(`/snap/${id}`, { cache: "no-store" })
-          if (r.status === 200 && alive) {
-            const u = URL.createObjectURL(await r.blob())
-            if (ref.current) ref.current.src = u
-            if (url) URL.revokeObjectURL(url)
-            url = u
-          }
+          if (r.status === 200 && alive) await draw(await r.blob())
         } catch {
           // serverul repornește: încercăm din nou
         }
-        await new Promise((res) => setTimeout(res, Math.max(20, 110 - (performance.now() - t0))))
+        await new Promise((res) => setTimeout(res, Math.max(20, 70 - (performance.now() - t0))))
       }
-    })()
+    }
+
+    const open = () => {
+      const proto = location.protocol === "https:" ? "wss" : "ws"
+      let got = false
+      ws = new WebSocket(`${proto}://${location.host}/ws/view/${id}`)
+      ws.binaryType = "blob"
+      ws.onmessage = (m) => {
+        got = true
+        fails = 0
+        if (m.data instanceof Blob) draw(m.data)
+      }
+      ws.onclose = (e) => {
+        if (!alive) return
+        if (e.code === 4004) return // camera nu mai există
+        if (!got) fails++
+        if (fails >= 2) poll() // server fără /ws/view
+        else setTimeout(open, 800)
+      }
+    }
+    open()
+
     return () => {
       alive = false
-      if (url) URL.revokeObjectURL(url)
+      ws?.close()
     }
   }, [id])
-  return <img ref={ref} alt={alt} className={className} />
+  return <canvas ref={ref} role="img" aria-label={alt} className={className} />
 }
 
 const DIRS: [string, string][] = [

@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { AuditEntry, CamState, Graph, Incident, Kpi, Risk, Scenario, Team } from "./types"
+import type { AuditEntry, CamState, Graph, Incident, Kpi, Mode, Risk, Scenario, Team } from "./types"
 
 interface State {
   ready: boolean
@@ -16,6 +16,13 @@ interface State {
   audit: AuditEntry[]
   lan: string
   port: number
+  httpsPort: number | null
+  /** demo = clipurile de festival și incidentele de test; live = camerele aduse de voi */
+  mode: Mode
+  setMode: (m: Mode) => void
+  /** camera deschisă în panoul din dreapta (datele ei live) */
+  camFocus: string | null
+  setCamFocus: (id: string | null) => void
   focus: string | null
   /** ultimul incident nou primit (pentru sunet și animație) */
   lastNew: string | null
@@ -44,6 +51,14 @@ export const useStore = create<State>((set) => ({
   audit: [],
   lan: "",
   port: 0,
+  httpsPort: null,
+  mode: "demo",
+  setMode: (m) => {
+    useStore.setState({ mode: m, camFocus: null, view: "now", fcStep: 0 })
+    post("/api/mode", { mode: m })
+  },
+  camFocus: null,
+  setCamFocus: (id) => set({ camFocus: id, ...(id ? { view: "now" as const, fcStep: 0 } : {}) }),
   focus: null,
   lastNew: null,
   fcStep: 0,
@@ -58,14 +73,24 @@ export const post = (url: string, body?: unknown) =>
   fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })
 
 type Msg =
-  | { t: "state"; clock: string; scenario: Scenario; teams: Record<string, Team>; cams: Record<string, CamState>; kpi: Kpi }
+  | { t: "state"; clock: string; scenario: Scenario; teams: Record<string, Team>; cams: Record<string, CamState>; kpi: Kpi; mode?: Mode }
   | ({ t: "risk" } & Risk)
   | { t: "incident"; i: Incident }
   | { t: "audit"; e: AuditEntry }
 
 function onMsg(d: Msg) {
   if (d.t === "state") {
-    useStore.setState({ clock: d.clock, scenario: d.scenario, teams: d.teams, cams: d.cams || {}, kpi: d.kpi })
+    const cams = d.cams || {}
+    useStore.setState((s) => ({
+      clock: d.clock,
+      scenario: d.scenario,
+      teams: d.teams,
+      cams,
+      camIds: Object.keys(cams),
+      kpi: d.kpi,
+      ...(d.mode && d.mode !== s.mode ? { mode: d.mode, camFocus: null } : {}),
+      ...(s.camFocus && !cams[s.camFocus] ? { camFocus: null } : {}),
+    }))
   } else if (d.t === "risk") {
     const { t: _t, ...risk } = d
     void _t
@@ -75,7 +100,7 @@ function onMsg(d: Msg) {
       const isNew = !s.incidents[d.i.id]
       return {
         incidents: { ...s.incidents, [d.i.id]: d.i },
-        ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0, view: "now" as const } : {}),
+        ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0, view: "now" as const, camFocus: null } : {}),
       }
     })
   } else if (d.t === "audit") {
@@ -116,6 +141,8 @@ export async function boot() {
         audit: [...(d.audit as AuditEntry[])].reverse(),
         lan: d.lan,
         port: d.port,
+        httpsPort: d.https_port ?? null,
+        mode: d.mode ?? "demo",
       })
       break
     } catch {

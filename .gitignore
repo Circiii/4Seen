@@ -8,6 +8,7 @@ __pycache__/
 videos/
 static/clips/
 captura_*.png
+.certs/
 
 # interfața: sursa e în web/, build-ul în static/app (inclus în repo)
 web/node_modules/

@@ -95,9 +95,12 @@ const TeamMarker = memo(function TeamMarker({ id }: { id: string }) {
           >
             <I weight="fill" className={hl ? "size-4" : "size-3.5"} aria-hidden />
             {busy && <span className="absolute top-0 right-0 size-2 rounded-full bg-warn ring-2 ring-bp-bg" aria-hidden />}
-            <span className="fs-halo pointer-events-none absolute top-1/2 left-full ml-1.5 -translate-y-1/2 text-[12px] font-medium text-ink tnum">
-              {t.id}
-            </span>
+            {/* ca vehiculele din referință: fără text; ID-ul apare doar la echipa care lucrează sau e aleasă */}
+            {(busy || hl) && (
+              <span className="fs-halo pointer-events-none absolute top-1/2 left-full ml-1.5 -translate-y-1/2 text-[12px] font-medium text-ink tnum">
+                {t.id}
+              </span>
+            )}
           </button>
         </TooltipTrigger>
         <TooltipContent side="top">
@@ -147,14 +150,16 @@ const CamMarker = memo(function CamMarker({ id, at }: { id: string; at: Pt }) {
             )}
           >
             <span className={cn("size-2 rounded-full", alert ? "bg-crit" : live ? "bg-ink" : "bg-ink-3")} />
-            <span
-              className={cn(
-                "fs-halo pointer-events-none absolute top-1/2 left-full ml-1.5 -translate-y-1/2 text-[11px] font-medium tnum",
-                alert ? "text-crit" : live ? "text-ink" : "text-ink-3"
-              )}
-            >
-              {label}
-            </span>
+            {(alert || open) && (
+              <span
+                className={cn(
+                  "fs-halo pointer-events-none absolute top-1/2 left-full ml-1.5 -translate-y-1/2 text-[11px] font-medium tnum",
+                  alert ? "text-crit" : "text-ink"
+                )}
+              >
+                {label}
+              </span>
+            )}
           </button>
         </HoverCardTrigger>
         <HoverCardContent side="top" sideOffset={10} className="glass w-64 overflow-hidden rounded-[16px] p-0">
@@ -248,7 +253,7 @@ export function SiteLabels() {
   const graph = useStore((s) => s.graph)
   const zonesOn = useMapUi((s) => s.layers.zones)
   const items = useMemo(() => {
-    if (!graph) return { zones: [], stops: [], gates: [] }
+    if (!graph) return { zones: [], stops: [] }
     return {
       zones: Object.entries(graph.zones).map(([id, z]) => {
         const [cx, cy] = centroid(z.poly)
@@ -265,7 +270,6 @@ export function SiteLabels() {
         // la punctele medicale stau echipele medicale; eticheta merge deasupra, ca să nu intre sub ele
         ...(["PM1", "PM2"] as const).filter((n) => graph.nodes[n]).map((n) => ({ id: n, name: graph.nodes[n].name, at: [graph.nodes[n].x, graph.nodes[n].y] as Pt, top: true })),
       ],
-      gates: (["G1", "G2"] as const).filter((n) => graph.nodes[n]).map((n) => ({ id: n, name: graph.nodes[n].name, at: [graph.nodes[n].x, graph.nodes[n].y - 18] as Pt })),
     }
   }, [graph])
 
@@ -275,11 +279,6 @@ export function SiteLabels() {
       {items.stops.map((s) => (
         <Label key={s.id} at={s.at}>
           <Stop name={s.name} top={s.top} />
-        </Label>
-      ))}
-      {items.gates.map((g) => (
-        <Label key={g.id} at={g.at}>
-          <span className="fs-halo block text-[11px] font-medium whitespace-nowrap text-ink-3">{g.name}</span>
         </Label>
       ))}
     </>
@@ -332,6 +331,8 @@ function ZoneLabel({ id, name, at }: { id: string; name: string; at: Pt }) {
         : lv >= 2 && val != null
           ? `${nf(val)} cazuri / 15 min`
           : null
+  // zonele liniștite nu au etichetă; harta rămâne curată, ca în referință
+  if (lv == null || (lv < 2 && !(live && lv != null))) return null
   return (
     <Label at={at}>
       <span className="fs-halo flex flex-col items-center leading-tight whitespace-nowrap">

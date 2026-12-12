@@ -208,7 +208,14 @@ function TeamPopup({ id }: { id: string }) {
         }
       />
       {inc ? (
-        <Figure value={Math.round(frac * 100)} unit="%" frac={frac} />
+        // cifra mare: minutele până la incident; bara: cât din drum a parcurs
+        t.status === "la fața locului" ? (
+          <Figure value={100} unit="%" frac={1} />
+        ) : left != null ? (
+          <Figure value={Math.max(1, Math.ceil(left / 60))} unit="min" frac={frac} />
+        ) : (
+          <Figure value={Math.round(frac * 100)} unit="%" frac={frac} />
+        )
       ) : (
         <div className="mt-3 flex items-baseline gap-2 leading-none">
           <span className="text-[38px] font-light tracking-[-0.02em] tnum">

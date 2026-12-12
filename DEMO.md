@@ -56,7 +56,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
   - „Sugestie”: medicul cel mai apropiat, ales automat, cu ETA și timpul câștigat ocolind mulțimea;
   - bara „Așteaptă confirmarea”, cu 45 s și numele echipei următoare.
 - Apăsați „Confirmă”: „operatorul vede clipul și confirmă; dacă e alarmă falsă, apasă «Fals pozitiv» și echipa se întoarce”.
-- Pe hartă, ruta albă merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime. Lângă echipă apare cardul ei de sticlă: cât din drum a parcurs și butonul de telefon.
+- Pe hartă, ruta albă merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime. Lângă echipă apare cardul ei de sticlă: minutele până la incident, cât din drum a parcurs și butonul de telefon.
 - Telefonul vibrează. Se vede clipul de 10 s, ETA-ul și traseul. Medicul apasă „Preiau”. Pe hartă echipa pleacă, iar alerta trece la „În drum”.
 - Dacă aveți timp, pe telefon apăsați „AM AJUNS”, apoi „REZOLVAT”. Alerta arată cei 5 pași: Detectat, Alocat, În drum, Ajuns, Rezolvat.
   - Dacă lipsește timp, pe laptop: „⋯” din alertă → „Închide rezolvat”.

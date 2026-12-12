@@ -69,7 +69,8 @@ export function AlertCard({ i, onCollapse }: { i: Incident; onCollapse: () => vo
           </div>
         )}
         {!done && <Suggestion i={i} team={team} nowS={nowS} />}
-        <Stages i={i} />
+        {/* etapele apar după confirmare; până atunci contează doar sugestia și numărătoarea */}
+        {(done || i.confirmed || !!i.t_accept) && <Stages i={i} />}
         {!done && <Actions i={i} team={team} />}
         <Trail id={i.id} />
       </div>

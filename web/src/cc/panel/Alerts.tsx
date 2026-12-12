@@ -230,12 +230,10 @@ function Calm() {
   const cams = useStore((s) => s.cams)
   const camIds = useStore((s) => s.camIds)
   const teams = useStore((s) => s.teams)
-  const audit = useStore((s) => s.audit)
   const mode = useStore((s) => s.mode)
   const live = camIds.map((id) => cams[id]).filter((c) => c?.status === "live")
   const tl = Object.values(teams)
   const free = tl.filter((t) => t.status === "liber").length
-  const recent = audit.slice(0, 4)
 
   return (
     <div className="glass-inset mx-0.5 mb-1 px-3.5 py-3.5">
@@ -252,16 +250,6 @@ function Calm() {
           </p>
         </div>
       </div>
-      {recent.length > 0 && (
-        <ol className="mt-3 border-l border-white/15 pl-3">
-          {recent.map((e, k) => (
-            <li key={`${e.ts}-${k}`} className="grid grid-cols-[52px_1fr] gap-2 py-0.5 text-[12px] leading-snug">
-              <time className="text-ink-3 tnum">{e.clock}</time>
-              <span className="line-clamp-2 text-ink-2">{e.msg}</span>
-            </li>
-          ))}
-        </ol>
-      )}
     </div>
   )
 }

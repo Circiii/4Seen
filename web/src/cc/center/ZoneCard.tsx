@@ -2,7 +2,7 @@
 // segmentatul „Pe zonă | Timp de răspuns” și tabelul cu valori urmate de liniuțe-cod-de-bare.
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { motion } from "motion/react"
-import { ArrowCounterClockwiseIcon, MapTrifoldIcon, PauseIcon, PlayIcon } from "@phosphor-icons/react"
+import { ArrowCounterClockwiseIcon, PauseIcon, PlayIcon } from "@phosphor-icons/react"
 import AnimatedTabs from "@/components/ui/animated-tabs"
 import { Slider } from "@/components/ui/slider"
 import { useStore } from "@/lib/store"
@@ -219,16 +219,7 @@ function Forecast({ tab }: { tab: ReactNode }) {
                 Acum
               </button>
             </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setView("next")}
-              className="glass-pill ml-auto flex shrink-0 items-center gap-1.5 self-center px-3 py-1 text-[12px] text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
-            >
-              <MapTrifoldIcon className="size-3.5" aria-hidden />
-              Pe hartă
-            </button>
-          )}
+          ) : null}
         </Figure>
       )}
       <Table cols={COLS_FC} head={["Zonă", ...MINS.map((m, j) => <span key={m} className={cn(j === col && "text-next")}>{m ? `+${m}` : "Acum"}</span>)]}>

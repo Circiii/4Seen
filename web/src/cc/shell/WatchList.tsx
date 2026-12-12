@@ -69,9 +69,10 @@ export function WatchList() {
     }),
   )
   const cams = filter === "cam"
-  const shown = all ? ids : ids.slice(0, 4)
+  // două carduri, ca în referință; restul cu „Toate”
+  const shown = all ? ids : ids.slice(0, 2)
   const what = cams ? (ids.length === 1 ? "cameră" : "camere") : PLURAL[TEAM_OF[filter]]
-  const more = cams ? ids.length > 0 : ids.length > 4
+  const more = cams ? ids.length > 0 : ids.length > 2
 
   return (
     <section aria-label="De urmărit">

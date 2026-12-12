@@ -80,7 +80,7 @@ export function useClockSec(): string {
   return `${pad(Math.floor(v / 3600))}:${pad(Math.floor((v % 3600) / 60))}:${pad(v % 60)}`
 }
 
-/** pastila de stare: „● Demo · 22:15:30 · 27°C” */
+/** pastila de stare, ca în referință: „● Demo · 22:15:30”; temperatura stă în tooltip */
 export function ClockPill() {
   const mode = useStore((s) => s.mode)
   const online = useStore((s) => s.online)
@@ -94,11 +94,11 @@ export function ClockPill() {
           <span className="text-ink">{!online ? "Reconectare" : mode === "live" ? "Live" : "Demo"}</span>
           <span className="text-ink-3">·</span>
           <span className="tnum text-ink">{time}</span>
-          {temp != null && <span className="tnum text-ink-3">{temp}°C</span>}
         </div>
       </TooltipTrigger>
       <TooltipContent>
         {!online ? "Legătura cu serverul s-a întrerupt. Se reconectează" : mode === "live" ? "Ora reală. Doar camerele voastre" : "Ora festivalului în scenariul demo"}
+        {online && temp != null ? ` · ${temp}°C` : ""}
       </TooltipContent>
     </Tooltip>
   )

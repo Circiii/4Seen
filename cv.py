@@ -88,6 +88,9 @@ class Camera(threading.Thread):
         self.ring_secs = 14
         self.fps = 0.0
         self.persons = 0
+        self.crowd_count = 0  # numărătoarea CLIP-EBC (crowd.py, doar cu --crowd)
+        self.crowd_map = None
+        self.last_frame = None
         self.density = 0.0
         self.turb_index = 0.0
         self.turb_base = None
@@ -196,6 +199,7 @@ class Camera(threading.Thread):
             if frame.shape[1] > 1280:
                 s = 1280 / frame.shape[1]
                 frame = cv2.resize(frame, None, fx=s, fy=s)
+            self.last_frame = frame
             now = time.time()
             if serial:
                 with _MODEL_LOCK:

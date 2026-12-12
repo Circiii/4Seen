@@ -138,6 +138,10 @@ def live_zone_features():
             if cam.zone == zid and cam.status == "live":
                 live["turbulenta"] = max(zone_features(zid, t, SCENARIO["day"])["turbulenta"],
                                          0.2 * max(0.0, cam.turb_index - 1))
+                if cam.crowd_count:  # numărătoarea CLIP-EBC / suprafața aproximativă a cadrului (rough)
+                    d = min(cam.crowd_count / max(cam.view_area_m2, 1), 8.0)
+                    if d > cam.density:
+                        live["densitate"] = max(live.get("densitate", 0.0), d)
         feats[zid] = zone_features(zid, t, SCENARIO["day"], live)
     return feats
 
@@ -454,7 +458,8 @@ def state_msg():
             "teams": {k: {kk: vv for kk, vv in v.items() if kk != "route"} | {"path": (v["route"] or {}).get("path")}
                       for k, v in TEAMS.items()},
             "cams": {k: {"zone": c.zone, "fps": round(float(c.fps), 1), "persons": int(c.persons), "status": c.status,
-                         "turb": round(float(c.turb_index), 2), "direction": c.direction} for k, c in CAMERAS.items()},
+                         "turb": round(float(c.turb_index), 2), "direction": c.direction,
+                         "count": int(c.crowd_count)} for k, c in CAMERAS.items()},
             "kpi": kpis()}
 
 
@@ -656,6 +661,7 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--down", type=float, default=3.0, help="secunde la sol până la alertă")
     ap.add_argument("--no-blur", action="store_true")
+    ap.add_argument("--crowd", action="store_true", help="numărare mulțime densă (CLIP-EBC, opțional)")
     ap.add_argument("--caption", action="store_true", help="descriere text a alertei (Qwen3-VL-2B, opțional)")
     a = ap.parse_args()
     PORT = a.port
@@ -678,6 +684,13 @@ if __name__ == "__main__":
                      blur=not a.no_blur, start_at=st)
         CAMERAS[cid] = cam
         cam.start()
+    if a.crowd and CAMERAS:
+        import crowd
+        after = None
+        if CAPTION["on"]:
+            import caption
+            after = caption.loaded
+        crowd.start(list(CAMERAS.values()), after=after)
     if CAPTION["on"]:
         def preload_caption():  # după ce camerele au primul cadru: încărcări simultane de modele pot bloca procesul
             import caption

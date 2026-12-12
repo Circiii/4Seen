@@ -9,7 +9,7 @@ const TEAM_ICON = { medic: "", sec: "", steward: "" };
 const TEAM_ROLE = { medic: "Medic", sec: "Securitate", steward: "Steward" };
 // unde e montată camera fiecărei zone (stâlp de lumini, turn de sunet, poartă)
 const CAM_MOUNT = { foh: [486, 46], main: [190, 128], entr: [438, 406], s2: [660, 244], food: [236, 318], barw: [134, 140],
-  bare: [574, 236], toilw: [90, 252], toile: [624, 290], camp: [120, 100] };
+  bare: [574, 236], toilw: [90, 252], toile: [624, 290], camp: [116, 150] };
 
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(NS, tag);
@@ -59,15 +59,12 @@ class SiteMap {
     el("path", { d: `M${shore()} L3000,-4 L-3000,-4 Z`, class: "beach" }, b);
     for (const [k, off] of [[1, -9], [2, -21], [3, -36]]) el("polyline", { points: shore(off), class: `surf s${k}` }, b);
     el("polyline", { points: shore(1.5), class: "foam" }, b);
-    const sl = el("text", { x: 48, y: -70, class: "sealabel", "text-anchor": "middle" }, b); sl.textContent = "MAREA NEAGRĂ";
+    const sl = el("text", { x: 578, y: -72, class: "sealabel", "text-anchor": "middle" }, b); sl.textContent = "MAREA NEAGRĂ";
     for (let x = 50; x < 700; x += 50) el("line", { x1: x, y1: 0, x2: x, y2: 416, class: "grid" }, b);
     for (let y = 50; y < 420; y += 50) el("line", { x1: 10, y1: y, x2: 706, y2: y, class: "grid" }, b);
     el("rect", { x: 6, y: -4, width: 704, height: 426, rx: 18, class: "fence" }, b);
     el("line", { x1: -900, y1: 448, x2: 1600, y2: 448, class: "road" }, b);
     el("line", { x1: -900, y1: 448, x2: 1600, y2: 448, class: "roadmid" }, b);
-    el("rect", { x: 470, y: 466, width: 210, height: 62, rx: 10, class: "lot" }, b);
-    for (let x = 486; x < 676; x += 16) el("line", { x1: x, y1: 470, x2: x, y2: 490, class: "lotline" }, b);
-    const pl = el("text", { x: 575, y: 516, class: "maplabel", "text-anchor": "middle" }, b); pl.textContent = "Parcare";
     // scară și nord
     el("path", { d: "M0,482 v-4 M0,480 H50 M50,482 v-4 M25,481 v-2", class: "scale" }, b);
     const st = el("text", { x: 58, y: 482.5, class: "maplabel" }, b); st.textContent = "50 m";
@@ -179,7 +176,7 @@ class SiteMap {
       let e = this.camEls[id];
       if (!e) {
         const [tx, ty] = centroid(z.poly), [mx, my] = CAM_MOUNT[c.zone] || [tx, ty - 40];
-        const a = Math.atan2(ty - my, tx - mx), R = Math.hypot(tx - mx, ty - my) * 1.2, h = 0.38;
+        const a = Math.atan2(ty - my, tx - mx), R = Math.min(150, Math.hypot(tx - mx, ty - my) * 1.2), h = c.zone === "camp" ? 0.3 : 0.38;
         e = el("g", { class: "cam" }, this.lCams);
         el("path", { d: `M${mx},${my} L${mx + R * Math.cos(a - h)},${my + R * Math.sin(a - h)} A${R},${R} 0 0 1 ${mx + R * Math.cos(a + h)},${my + R * Math.sin(a + h)} Z`, class: "cone" }, e);
         el("circle", { cx: mx, cy: my, r: 2.6, class: "camdot" }, e);

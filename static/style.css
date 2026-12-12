@@ -101,10 +101,10 @@
 .btn-go:hover{filter:brightness(1.08)}
 
 /* ---------- telefon / QR ---------- */
-.phone{position:fixed;left:16px;bottom:16px;display:flex;align-items:center;gap:12px;padding:10px 16px 10px 10px;border-radius:var(--r-lg);z-index:4;max-width:288px}
-.phone img{width:64px;height:64px;border-radius:var(--r-md);background:var(--ink);padding:4px;flex:none}
-.phone b{display:block;font:600 13.5px var(--font)}
-.phone span{color:var(--mut);font-size:12px;word-break:break-all}
+.qrpop{position:fixed;right:16px;top:72px;width:220px;padding:16px;border-radius:var(--r-lg);z-index:20;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.qrpop img{width:148px;height:148px;border-radius:var(--r-md);background:var(--ink);padding:6px;margin-bottom:8px}
+.qrpop b{font:600 14px var(--font)}
+.qrpop span{color:var(--mut);font-size:12px;word-break:break-all}
 
 /* ---------- meniu, jurnal ---------- */
 .menu{position:fixed;right:16px;top:72px;border-radius:var(--r-lg);padding:8px;z-index:20;display:flex;flex-direction:column;width:270px}
@@ -121,5 +121,5 @@
 .au.alert{color:var(--ink)}
 .empty{color:var(--dim);font-size:13px;padding:8px 2px}
 ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
-@media (max-width:1440px){.left{width:240px}.phone{max-width:240px}.right{width:310px}}
+@media (max-width:1440px){.left{width:240px}.right{width:310px}}
 @media (max-width:1280px){.stat span,.brand span{display:none}.dock{min-width:420px;width:calc(100vw - 660px)}}

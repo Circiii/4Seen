@@ -237,13 +237,16 @@ function buildMenus() {
   const opts = [["CĂDERE", "foh"], ["CĂDERE", "barw"], ["CONFLICT", "main"], ["CONFLICT", "bare"], ["TURBULENȚĂ", "foh"], ["CONTRA-FLUX", "entr"]];
   m.innerHTML = opts.map(([t, z]) => `<button data-t="${t}" data-z="${z}">${TITLE[t]} · ${G.zones[z].name}</button>`).join("");
   m.querySelectorAll("button").forEach(b => b.onclick = () => { post("/api/simulate", { type: b.dataset.t, zone: b.dataset.z }); m.classList.add("hidden"); });
-  $("#btnSim").onclick = e => { e.stopPropagation(); m.classList.toggle("hidden"); };
+  $("#btnSim").onclick = e => { e.stopPropagation(); m.classList.toggle("hidden"); $("#qrPop").classList.add("hidden"); };
   document.addEventListener("click", e => { if (!m.contains(e.target)) m.classList.add("hidden"); });
+  const qp = $("#qrPop");
+  $("#btnPhone").onclick = e => { e.stopPropagation(); qp.classList.toggle("hidden"); m.classList.add("hidden"); };
+  document.addEventListener("click", e => { if (!qp.contains(e.target)) qp.classList.add("hidden"); });
   $("#btnLog").onclick = () => $("#log").classList.toggle("hidden");
   $("#logClose").onclick = () => $("#log").classList.add("hidden");
   $("#btnReset").onclick = async () => { await post("/api/reset"); S.incidents = {}; S.focus = null; S.cardKey = ""; S.othersKey = "x"; renderIncidents(); };
   document.querySelectorAll("#speed button").forEach(b => b.onclick = () => post("/api/scenario", { speed: +b.dataset.sp }));
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { m.classList.add("hidden"); $("#log").classList.add("hidden"); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { m.classList.add("hidden"); qp.classList.add("hidden"); $("#log").classList.add("hidden"); } });
 }
 
 let AC;

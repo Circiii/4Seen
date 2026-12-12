@@ -1,0 +1,12 @@
+{
+  "n_train": 46400,
+  "n_test": 11600,
+  "zile_test": 8,
+  "deviance_model": 0.5459,
+  "deviance_baseline": 0.8087,
+  "deviance_castig_pct": 32.5,
+  "auc_model": 0.98,
+  "auc_baseline": 0.954,
+  "cazuri_pe_zi_medie": 538.8,
+  "cazuri_pe_zi_max": 1069.0
+}

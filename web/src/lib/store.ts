@@ -21,6 +21,9 @@ interface State {
   lastNew: string | null
   /** pasul din prognoză afișat pe hartă (0 = acum, 1 = +5 min, ...) */
   fcStep: number
+  /** ce arată ecranul: situația de acum sau prognoza pentru următoarea oră */
+  view: "now" | "next"
+  setView: (v: "now" | "next") => void
   setFcStep: (n: number) => void
   setFocus: (id: string | null) => void
   reset: () => void
@@ -44,6 +47,8 @@ export const useStore = create<State>((set) => ({
   focus: null,
   lastNew: null,
   fcStep: 0,
+  view: "now",
+  setView: (v) => set(v === "now" ? { view: v, fcStep: 0 } : { view: v }),
   setFcStep: (n) => set({ fcStep: n }),
   setFocus: (id) => set({ focus: id }),
   reset: () => set({ incidents: {}, focus: null, lastNew: null }),
@@ -70,11 +75,13 @@ function onMsg(d: Msg) {
       const isNew = !s.incidents[d.i.id]
       return {
         incidents: { ...s.incidents, [d.i.id]: d.i },
-        ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0 } : {}),
+        ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0, view: "now" as const } : {}),
       }
     })
   } else if (d.t === "audit") {
-    useStore.setState((s) => ({ audit: [d.e, ...s.audit].slice(0, 200) }))
+    // resetul demo-ului golește incidentele pe toate ecranele (și pe telefoane)
+    const wipe = d.e.msg === "Reset demo"
+    useStore.setState((s) => ({ audit: [d.e, ...s.audit].slice(0, 200), ...(wipe ? { incidents: {}, focus: null, fcStep: 0 } : {}) }))
   }
 }
 

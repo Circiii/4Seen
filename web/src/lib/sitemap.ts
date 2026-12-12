@@ -5,14 +5,15 @@ import { TONE_HEX, TYPE_TONE } from "./format"
 
 const NS = "http://www.w3.org/2000/svg"
 const NOW_COL = ["#ffc94d", "#ffc94d", "#ffc94d", "#ff453a"]
-const NOW_OP = [0, 0.16, 0.32, 0.5]
+const NOW_OP = [0, 0.07, 0.13, 0.2]
 const NEXT_COL = "#e24cf8"
-const NEXT_OP = [0, 0.18, 0.34, 0.5]
+const NEXT_OP = [0, 0.1, 0.18, 0.26]
+const hexA = (h: string, a: number) => h + Math.round(a * 255).toString(16).padStart(2, "0")
 
 // unde e montată camera fiecărei zone (stâlp de lumini, turn de sunet, poartă)
 const CAM_MOUNT: Record<string, Pt> = {
   foh: [486, 46], main: [190, 128], entr: [438, 406], s2: [660, 244], food: [236, 318], barw: [134, 140],
-  bare: [574, 236], toilw: [90, 252], toile: [624, 290], camp: [120, 100],
+  bare: [574, 236], toilw: [90, 252], toile: [624, 290], camp: [116, 150],
 }
 
 type Attrs = Record<string, string | number>
@@ -33,9 +34,17 @@ function inPoly(x: number, y: number, poly: Pt[]) {
 }
 const polyArea = (p: Pt[]) => Math.abs(p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1] }, 0) / 2)
 export const centroid = (p: Pt[]): Pt => p.reduce<Pt>((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0])
+/** unde e montată camera unei zone (coordonate hartă) */
+export function camMount(g: Graph, zone: string): Pt {
+  const z = g.zones[zone]
+  if (!z) return [0, 0]
+  const [tx, ty] = centroid(z.poly)
+  return CAM_MOUNT[zone] || [tx, ty - 40]
+}
+export interface MapLeader { from: Pt; to: Pt; hot: boolean }
 
 interface ZoneEl {
-  p: SVGPolygonElement; v: SVGTextElement; t: SVGTextElement; heat: SVGPolygonElement
+  p: SVGPolygonElement; v: SVGTextElement; t: SVGTextElement
   poly: Pt[]; area: number; type: string; level: number; target: number
   parts: { x: number; y: number; vx: number; vy: number; ph: number }[]
 }
@@ -46,8 +55,8 @@ export class SiteMap {
   svg: SVGSVGElement
   g: Graph
   opts: MapOpts
-  private lBase: SVGGElement; private lHeat: SVGGElement; private lZones: SVGGElement; private lStages: SVGGElement
-  private lCrowd: SVGGElement; private lCams: SVGGElement; private lLabels: SVGGElement; private lRoutes: SVGGElement
+  private lBase: SVGGElement; private lZones: SVGGElement; private lStages: SVGGElement
+  private lCrowd: SVGGElement; private lCams: SVGGElement; private lLeads: SVGGElement; private lLabels: SVGGElement; private lRoutes: SVGGElement
   private lInc: SVGGElement; private lTeams: SVGGElement
   private zoneEls: Record<string, ZoneEl> = {}
   private teamEls: Record<string, SVGGElement> = {}
@@ -66,12 +75,10 @@ export class SiteMap {
     svg.setAttribute("preserveAspectRatio", opts.par || "xMidYMid meet")
     svg.innerHTML = `<defs>
       <linearGradient id="fsSea" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#0e1a1f"/><stop offset=".3" stop-color="#081014"/><stop offset="1" stop-color="#050708"/></linearGradient>
-      <linearGradient id="fsLight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-      <linearGradient id="fsLightL" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-      <filter id="fsBlur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="12"/></filter></defs>`
+</defs>`
     const L = (n: string) => el("g", { class: n }, svg)
-    this.lBase = L("base"); this.lHeat = L("heat-l"); this.lZones = L("zones"); this.lStages = L("stages")
-    this.lCrowd = L("crowd-l"); this.lCams = L("cams-l"); this.lLabels = L("labels"); this.lRoutes = L("routes")
+    this.lBase = L("base"); this.lZones = L("zones"); this.lStages = L("stages")
+    this.lCrowd = L("crowd-l"); this.lCams = L("cams-l"); this.lLeads = L("leads"); this.lLabels = L("labels"); this.lRoutes = L("routes")
     this.lInc = L("incs"); this.lTeams = L("teams")
     this.drawBase()
     this.drawSite()
@@ -89,13 +96,10 @@ export class SiteMap {
     el("path", { d: `M${shore()} L3000,-4 L-3000,-4 Z`, class: "beach" }, b)
     for (const [k, off] of [[1, -9], [2, -21], [3, -36]]) el("polyline", { points: shore(off), class: `surf s${k}` }, b)
     el("polyline", { points: shore(1.5), class: "foam" }, b)
-    el("text", { x: 48, y: -70, class: "sealabel", "text-anchor": "middle" }, b).textContent = "MAREA NEAGRĂ"
+    el("text", { x: 578, y: -72, class: "sealabel", "text-anchor": "middle" }, b).textContent = "MAREA NEAGRĂ"
     el("rect", { x: 6, y: -4, width: 704, height: 426, rx: 18, class: "fence" }, b)
     el("line", { x1: -900, y1: 448, x2: 1600, y2: 448, class: "road" }, b)
     el("line", { x1: -900, y1: 448, x2: 1600, y2: 448, class: "roadmid" }, b)
-    el("rect", { x: 470, y: 466, width: 210, height: 62, rx: 10, class: "lot" }, b)
-    for (let x = 486; x < 676; x += 16) el("line", { x1: x, y1: 470, x2: x, y2: 490, class: "lotline" }, b)
-    el("text", { x: 575, y: 516, class: "maplabel", "text-anchor": "middle" }, b).textContent = "Parcare"
     el("path", { d: "M0,482 v-4 M0,480 H50 M50,482 v-4 M25,481 v-2", class: "scale" }, b)
     el("text", { x: 58, y: 482.5, class: "maplabel" }, b).textContent = "50 m"
     el("path", { d: "M96,486 l4,-10 l4,10 l-4,-3 Z", fill: "rgba(255,255,255,.45)" }, b)
@@ -111,18 +115,14 @@ export class SiteMap {
     }
     for (const [zid, z] of Object.entries(g.zones)) {
       const [cx, cy] = centroid(z.poly)
-      const big = z.poly.map((p) => [cx + (p[0] - cx) * 1.12, cy + (p[1] - cy) * 1.12])
-      const heat = el("polygon", { points: big.map((p) => p.join(",")).join(" "), class: "heat", fill: NOW_COL[0] }, this.lHeat)
       const p = el("polygon", { points: z.poly.map((p) => p.join(",")).join(" "), class: "zone" }, this.lZones)
       const top = Math.min(...z.poly.map((p) => p[1]))
       const tall = z.type === "camping"
-      const t = el("text", { x: cx, y: tall ? cy - 40 : top + 11, class: "zlabel", "text-anchor": "middle" }, this.lLabels)
+      const t = el("text", { x: cx, y: tall ? cy - 44 : top + 14, class: "zlabel", "text-anchor": "middle" }, this.lLabels)
       t.textContent = z.name
-      const v = el("text", { x: cx, y: tall ? cy - 30 : top + 20, class: "zval", "text-anchor": "middle" }, this.lLabels)
-      this.zoneEls[zid] = { p, v, t, heat, poly: z.poly, area: polyArea(z.poly), type: z.type, level: 0, target: 0, parts: [] }
+      const v = el("text", { x: cx, y: tall ? cy - 31 : top + 25, class: "zval", "text-anchor": "middle" }, this.lLabels)
+      this.zoneEls[zid] = { p, v, t, poly: z.poly, area: polyArea(z.poly), type: z.type, level: 0, target: 0, parts: [] }
     }
-    el("polygon", { points: "300,52 400,52 478,132 222,132", fill: "url(#fsLight)", class: "beam" }, this.lStages)
-    el("polygon", { points: "645,168 645,208 548,236 548,140", fill: "url(#fsLightL)", class: "beam b2" }, this.lStages)
     for (const s of g.stages) {
       const [x, y, w, h] = s.rect
       el("rect", { x, y, width: w, height: h, rx: 5, class: "stage" }, this.lStages)
@@ -209,9 +209,7 @@ export class SiteMap {
       const lam = fut ? fut[zid] ?? 0 : this.nowZones[zid]?.lam ?? 0
       const lv = lam < 0.5 ? 0 : lam < 1.2 ? 1 : lam < 2.5 ? 2 : 3
       const c = fut ? NEXT_COL : NOW_COL[lv]
-      z.heat.setAttribute("fill", c)
-      z.heat.style.opacity = String((fut ? NEXT_OP : NOW_OP)[lv])
-      z.heat.classList.toggle("l3", lv >= 3 && !fut)
+      z.p.style.fill = lv ? hexA(c, (fut ? NEXT_OP : NOW_OP)[lv]) : ""
       z.p.style.stroke = lv >= 2 ? c : ""
       z.p.classList.toggle("fc", !!fut && lv >= 2)
       z.v.textContent = this.opts.compact || lv < 2 ? "" : `${lam.toFixed(1)} cazuri / 15 min`
@@ -227,17 +225,23 @@ export class SiteMap {
       let e = this.camEls[id]
       if (!e) {
         const [tx, ty] = centroid(z.poly), [mx, my] = CAM_MOUNT[c.zone] || [tx, ty - 40]
-        const a = Math.atan2(ty - my, tx - mx), R = Math.hypot(tx - mx, ty - my) * 1.2, h = 0.38
+        const a = Math.atan2(ty - my, tx - mx), R = Math.min(150, Math.hypot(tx - mx, ty - my) * 1.2), h = c.zone === "camp" ? 0.3 : 0.38
         e = el("g", { class: "cam" }, this.lCams)
         el("path", { d: `M${mx},${my} L${mx + R * Math.cos(a - h)},${my + R * Math.sin(a - h)} A${R},${R} 0 0 1 ${mx + R * Math.cos(a + h)},${my + R * Math.sin(a + h)} Z`, class: "cone" }, e)
         el("circle", { cx: mx, cy: my, r: 2.6, class: "camdot" }, e)
-        const tag = el("g", { class: "camtag", transform: `translate(${mx - 12},${my - 15})` }, e)
-        el("rect", { width: 24, height: 10, rx: 3 }, tag)
-        el("text", { x: 12, y: 7.1, "text-anchor": "middle" }, tag).textContent = id.toUpperCase()
         this.camEls[id] = e
       }
       e.classList.toggle("alert", alerts.has(id))
       e.classList.toggle("off", c.status !== "live")
+    }
+  }
+
+  /** liniile dintre fiecare cameră de pe hartă și imaginea ei live */
+  setLeaders(lines: MapLeader[]) {
+    this.lLeads.innerHTML = ""
+    for (const l of lines) {
+      el("line", { x1: l.from[0], y1: l.from[1], x2: l.to[0], y2: l.to[1], class: l.hot ? "lead hot" : "lead" }, this.lLeads)
+      el("circle", { cx: l.to[0], cy: l.to[1], r: 2.4, class: l.hot ? "leadend hot" : "leadend" }, this.lLeads)
     }
   }
 
@@ -246,9 +250,8 @@ export class SiteMap {
       let e = this.teamEls[tid]
       if (!e) {
         e = el("g", { class: "team" }, this.lTeams)
-        el("circle", { r: 9, class: "halo" }, e)
-        el("circle", { r: 8.5, class: "ring" }, e)
-        el("text", { y: 2.3, "text-anchor": "middle", class: "tid" }, e).textContent = tid
+        el("circle", { r: 10, class: "ring" }, e)
+        el("text", { y: 2.9, "text-anchor": "middle", class: "tid" }, e).textContent = tid
         this.teamEls[tid] = e
       }
       e.setAttribute("transform", `translate(${t.x.toFixed(1)},${t.y.toFixed(1)})`)
@@ -267,8 +270,6 @@ export class SiteMap {
       if (!e) {
         e = el("g", { class: "inc" }, this.lInc)
         el("circle", { r: 6, class: "pulse", stroke: c }, e)
-        el("circle", { r: 6, class: "pulse p2", stroke: c }, e)
-        el("circle", { r: 15, class: "aim", stroke: c }, e)
         el("circle", { r: 6.5, fill: c, stroke: "#050505", "stroke-width": 2 }, e)
         this.incEls[i.id] = e
       }

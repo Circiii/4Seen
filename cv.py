@@ -18,8 +18,23 @@ import numpy as np
 
 SK = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12), (11, 13), (13, 15), (12, 14), (14, 16)]
 DIRS = {"right": (1, 0), "left": (-1, 0), "up": (0, -1), "down": (0, 1)}
-COL = {"ok": (178, 216, 211), "CĂDERE": (58, 69, 255), "CONFLICT": (58, 69, 255),
+COL = {"ok": (110, 235, 110), "CĂDERE": (58, 69, 255), "CONFLICT": (58, 69, 255),
        "CONTRA-FLUX": (10, 159, 255), "warn": (10, 159, 255)}
+
+
+def pick_device():
+    """cuda dacă există, altfel mps (Apple Silicon), altfel cpu."""
+    import torch
+    if torch.cuda.is_available():
+        return 0
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+# mps/cpu nu suportă mai multe camere care încarcă / rulează modelul în paralel (segfault):
+# acolo trecem pe rând prin model. Pe CUDA lacătul nu se folosește.
+_MODEL_LOCK = threading.Lock()
 
 
 def put_text(img, text, org, scale=0.55, color=(255, 255, 255), thick=1, bg=None):
@@ -139,7 +154,10 @@ class Camera(threading.Thread):
     # ---------- bucla principală ----------
     def run(self):
         from ultralytics import YOLO
-        model = YOLO(self.model_path)
+        with _MODEL_LOCK:
+            model = YOLO(self.model_path)
+            dev = pick_device()
+        serial = dev != 0
         src = int(self.source) if str(self.source).isdigit() else self.source
         is_file = not isinstance(src, int)
         cap = cv2.VideoCapture(src, cv2.CAP_DSHOW) if not is_file else cv2.VideoCapture(src)
@@ -179,8 +197,13 @@ class Camera(threading.Thread):
                 s = 1280 / frame.shape[1]
                 frame = cv2.resize(frame, None, fx=s, fy=s)
             now = time.time()
-            res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
-                              imgsz=self.imgsz, verbose=False, classes=[0])[0]
+            if serial:
+                with _MODEL_LOCK:
+                    res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
+                                      imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
+            else:
+                res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
+                                  imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
             self._process(frame, res, now)
             self.raw.append((now, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
             self._violence(now)
@@ -525,6 +548,9 @@ class Camera(threading.Thread):
                     roi = cv2.resize(cv2.resize(roi, (k, max(3, k * (d - b) // max(1, c2 - a))), interpolation=cv2.INTER_AREA),
                                      (c2 - a, d - b), interpolation=cv2.INTER_NEAREST)
                     out[b:d, a:c2] = roi
+        # aspect de cameră de supraveghere: imaginea aproape alb-negru, doar detecțiile rămân colorate
+        g = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
+        out = cv2.addWeighted(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), 0.88, out, 0.12, -6)
         # turbulență
         pg = getattr(self, "pressure_grid", None)
         if pg is not None and self.turb_base:

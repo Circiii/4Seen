@@ -12,13 +12,22 @@ import json
 import math
 import os
 import socket
+import sys
 import threading
 import time
 import uuid
 
+if sys.platform == "darwin":
+    # macOS: lightgbm și torch aduc fiecare propriul OpenMP; torch trebuie încărcat primul (altfel segfault)
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        pass
+
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from risk import RiskModel, zone_features
@@ -565,6 +574,16 @@ def api_reset():
     SCENARIO["t_min"], SCENARIO["speed"] = 375.0, 1.0
     audit("Reset demo", "info")
     return {"ok": True}
+
+
+@app.get("/snap/{cid}")
+def snap(cid: str):
+    # un singur cadru; interfața le cere pe rând (fluxurile MJPEG lungi ocupă conexiunile browserului)
+    cam = CAMERAS.get(cid)
+    j = cam.snapshot() if cam else None
+    if j is None:
+        return Response(status_code=204)
+    return Response(j, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/stream/{cid}")

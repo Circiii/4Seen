@@ -7,6 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { post, useStore } from "@/lib/store"
 import { ACK_WINDOW, ago, mmss, ROLE, STEPS, stepIndex, TYPE_HINT, TYPE_LABEL, TYPE_TONE } from "@/lib/format"
 import { useNow } from "@/lib/hooks"
+import { Digits } from "@/components/digits"
 import type { Incident } from "@/lib/types"
 
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -79,17 +80,37 @@ export function IncidentPanel() {
   )
 }
 
+/** fără alerte: ce urmărește sistemul acum + ultimele evenimente din jurnal */
 function Calm() {
   const teams = useStore((s) => s.teams)
   const camIds = useStore((s) => s.camIds)
+  const audit = useStore((s) => s.audit)
   const free = Object.values(teams).filter((t) => t.status === "liber").length
+  const recent = audit.slice(0, 7)
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-edge bg-bp-bg p-4">
-      <ShieldCheck className="size-5 text-go" />
-      <div className="font-display text-[26px] leading-none font-semibold uppercase">Nicio alertă</div>
-      <p className="text-[13px] text-ink-2">
-        {free} echipe libere. {camIds.length ? "Camerele urmăresc mulțimea." : "Nicio cameră conectată."}
-      </p>
+    <div className="flex flex-col gap-4 pt-1">
+      <div className="flex items-start gap-3 px-1">
+        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-go" />
+        <div>
+          <div className="text-[15px] font-semibold">Nicio alertă</div>
+          <p className="mt-0.5 text-[13px] text-ink-2">
+            {camIds.length ? `${camIds.length} camere urmăresc mulțimea.` : "Nicio cameră conectată."} {free} echipe libere.
+          </p>
+        </div>
+      </div>
+      {recent.length > 0 && (
+        <div className="border-t border-edge pt-3">
+          <div className="px-1 pb-2 text-[12px] text-ink-3">Ultimele evenimente</div>
+          <ol className="flex flex-col gap-2 px-1">
+            {recent.map((e, k) => (
+              <li key={`${e.ts}-${k}`} className="flex gap-3 text-[12.5px] leading-snug">
+                <time className="shrink-0 font-mono text-ink-3 tnum">{e.clock}</time>
+                <span className="line-clamp-2 text-ink-2">{e.msg}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
     </div>
   )
 }
@@ -110,7 +131,7 @@ function FocusCard({ i }: { i: Incident }) {
       <header className="flex items-start gap-3 p-4 pb-3">
         <span className={`mt-1.5 size-2.5 shrink-0 rounded-[3px] ${tone === "crit" ? "bg-crit" : "bg-warn"}`} />
         <div className="min-w-0 flex-1">
-          <h3 className={`font-display text-[30px] leading-[0.95] font-bold uppercase ${toneText}`}>{TYPE_LABEL[i.type]}</h3>
+          <h3 className={`font-display text-[40px] leading-[0.9] uppercase ${toneText}`}>{TYPE_LABEL[i.type]}</h3>
           <p className="mt-1.5 text-[13px] text-ink-2">{TYPE_HINT[i.type]}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
@@ -155,7 +176,9 @@ function FocusCard({ i }: { i: Incident }) {
               </div>
             </div>
             <div className="text-right leading-none">
-              <div className="font-display text-[44px] font-semibold tnum">{i.status === "la fața locului" ? "0:00" : mmss(i.eta)}</div>
+              <div className="font-display text-[56px] leading-[0.85]">
+                <Digits s={i.status === "la fața locului" ? "0:00" : mmss(i.eta)} />
+              </div>
               <div className="mt-1 text-[12px] text-ink-3">{i.status === "la fața locului" ? "ajuns" : "până ajunge"}</div>
             </div>
           </div>
@@ -242,6 +265,7 @@ function Timeline({ id }: { id: string }) {
 
 function Clip({ i }: { i: Incident }) {
   const src = i.clip || i.thumb || ""
+  if (!src && !i.camera) return <p className="mt-2 text-[12.5px] text-ink-3">{i.clip_note ? cap(i.clip_note) : "Fără cameră în această zonă."}</p>
   return (
     <div className="relative mt-2 grid aspect-video place-items-center overflow-hidden rounded-md bg-s2 text-[12.5px] text-ink-3">
       {i.clip ? (

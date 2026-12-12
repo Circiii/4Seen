@@ -1,80 +1,140 @@
-import { useState } from "react"
-import { SlidersHorizontal, VideoOff } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { SlidersHorizontal, UsersRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { post, useStore } from "@/lib/store"
-import { now, TYPE_LABEL } from "@/lib/format"
-import { useNow } from "@/lib/hooks"
+import { ago, TYPE_LABEL, TYPE_TONE } from "@/lib/format"
+import type { Incident, Pt } from "@/lib/types"
 
-const DIRS: [string, string][] = [
-  ["right", "→ Dreapta"],
-  ["left", "← Stânga"],
-  ["up", "↑ Sus"],
-  ["down", "↓ Jos"],
-  ["auto", "Automat"],
-  ["off", "Oprit"],
-]
+// ---------- așezarea imaginilor live în colțurile hărții (coordonate hartă) ----------
+/** zona hărții: situl (0..716 × 0..426) plus benzi în jur pentru imaginile camerelor */
+export const MAP_VIEWBOX = { x: -180, y: -210, w: 1080, h: 860 }
+const SIZE = { normal: [260, 146], hot: [380, 214] } as const
+type Slot = "tl" | "tr" | "bl" | "br"
+const SLOTS: Slot[] = ["tl", "tr", "bl", "br"]
+const L = MAP_VIEWBOX.x + 8
+const R = MAP_VIEWBOX.x + MAP_VIEWBOX.w - 8
+const T = MAP_VIEWBOX.y + 6
+const B = MAP_VIEWBOX.y + MAP_VIEWBOX.h - 6
 
-export function Cameras() {
-  const camIds = useStore((s) => s.camIds)
-  return (
-    <section className="flex flex-col gap-3 p-3">
-      <h2 className="flex items-center justify-between px-1 text-[13px] font-semibold">
-        Camere
-        <span className="font-normal text-ink-3">{camIds.length ? `${camIds.length} live` : "niciuna"}</span>
-      </h2>
-      {camIds.length ? (
-        camIds.map((id) => <CamTile key={id} id={id} />)
-      ) : (
-        <div className="flex flex-col gap-2 rounded-lg border border-dashed border-edge-2 p-4 text-[13px] text-ink-2">
-          <VideoOff className="size-4 text-ink-3" />
-          Nicio cameră conectată.
-          <code className="font-mono text-[11.5px] text-ink">python app.py --cam cam1=0:foh</code>
-          <span className="text-ink-3">Fără cameră merge tot restul. Folosește Simulează.</span>
-        </div>
-      )}
-    </section>
-  )
+export interface FeedBox { x: number; y: number; w: number; h: number; end: Pt }
+
+export function feedBox(slot: Slot, hot: boolean): FeedBox {
+  const [w, h] = hot ? SIZE.hot : SIZE.normal
+  const x = slot[1] === "l" ? L : R - w
+  const y = slot[0] === "t" ? T : B - h
+  return { x, y, w, h, end: [x + w / 2, slot[0] === "t" ? y + h : y] }
 }
 
-function CamTile({ id }: { id: string }) {
+/** fiecare cameră primește un colț; alegem așezarea cu liniile cele mai scurte (fără încrucișări) */
+export function assignSlots(mounts: Record<string, Pt>): Record<string, Slot> {
+  const ids = Object.keys(mounts).slice(0, 4)
+  let best: Slot[] = []
+  let bestCost = Infinity
+  const walk = (pick: Slot[]) => {
+    if (pick.length === ids.length) {
+      const cost = pick.reduce((c, s, k) => {
+        const e = feedBox(s, false).end, m = mounts[ids[k]]
+        return c + Math.hypot(e[0] - m[0], e[1] - m[1])
+      }, 0)
+      if (cost < bestCost) [bestCost, best] = [cost, pick]
+      return
+    }
+    for (const s of SLOTS) if (!pick.includes(s)) walk([...pick, s])
+  }
+  walk([])
+  return Object.fromEntries(ids.map((id, k) => [id, best[k]]))
+}
+
+// ---------- o imagine live ----------
+export function CamFeed({ id, box, alert }: { id: string; box: { left: number; top: number; width: number; height: number }; alert?: Incident }) {
   const c = useStore((s) => s.cams[id])
   const zones = useStore((s) => s.graph!.zones)
-  const incidents = useStore((s) => s.incidents)
-  const t = useNow(1000)
-  void t
-  const hot = Object.values(incidents).find((i) => i.camera === id && i.status !== "rezolvat" && now() - i.ts < 20)
+  const setFocus = useStore((s) => s.setFocus)
   const live = c?.status === "live"
+  const crit = alert && TYPE_TONE[alert.type] === "crit"
+  const n = c?.count || c?.persons
 
   return (
     <figure
-      className={`group relative aspect-video overflow-hidden rounded-lg border bg-s2 transition-colors ${hot ? "border-crit" : "border-edge"}`}
+      className={`group absolute overflow-hidden rounded-[10px] bg-s2 transition-[left,top,width,height,box-shadow] duration-500 ease-out-expo ${
+        alert ? (crit ? "ring-2 ring-crit" : "ring-2 ring-warn") : "ring-1 ring-edge-2"
+      }`}
+      style={box}
     >
-      <img src={`/stream/${id}`} alt={`Imagine live ${id.toUpperCase()}`} className={`size-full object-cover ${live ? "" : "invisible"}`} />
-      {!live && <div className="absolute inset-0 grid place-items-center text-[13px] text-ink-3">Fără semnal</div>}
-      <figcaption className="absolute inset-x-2 top-2 flex items-center gap-1.5">
-        <span className="flex h-6 items-center gap-1.5 rounded-md bg-bp-bg/80 px-2 text-[12px] font-medium backdrop-blur">
-          <span className={`size-1.5 rounded-full ${hot ? "bg-crit" : live ? "bg-go" : "bg-ink-3"}`} />
-          <span className="font-mono">{id.toUpperCase()}</span>
-          <span className="max-w-[120px] truncate text-ink-2">{c ? zones[c.zone]?.name : ""}</span>
-        </span>
-        {hot ? (
-          <span className="ml-auto flex h-6 items-center rounded-md bg-crit px-2 text-[12px] font-semibold text-black">{TYPE_LABEL[hot.type]}</span>
+      <LiveImg id={id} alt={`Camera ${id.toUpperCase()}, ${c ? zones[c.zone]?.name : ""}`} className={`size-full object-cover ${live ? "" : "invisible"}`} />
+      {!live && <div className="absolute inset-0 grid place-items-center text-[12px] text-ink-3">Fără semnal</div>}
+
+      <figcaption className="absolute inset-x-0 top-0 flex items-start gap-1.5 p-1.5 text-[12px]">
+        {alert ? (
+          <button
+            onClick={() => setFocus(alert.id)}
+            className={`flex h-6 items-center gap-1.5 rounded-md px-2 font-semibold text-black ${crit ? "bg-crit" : "bg-warn"}`}
+          >
+            {id.toUpperCase()} · {TYPE_LABEL[alert.type]}
+            <span className="font-mono font-medium tnum opacity-70">{ago(alert.ts)}</span>
+          </button>
         ) : (
-          c && (
-            <span className="ml-auto flex h-6 items-center rounded-md bg-bp-bg/80 px-2 font-mono text-[12px] text-ink-2 tnum backdrop-blur">
-              {c.count ?? c.persons} pers.
-            </span>
-          )
+          <span className="flex h-6 min-w-0 items-center gap-1.5 rounded-md bg-black/75 px-2">
+            <span className={`size-1.5 shrink-0 rounded-full ${live ? "bg-go" : "bg-ink-3"}`} />
+            <span className="font-mono font-medium">{id.toUpperCase()}</span>
+            <span className="truncate text-ink-2">{c ? zones[c.zone]?.name : ""}</span>
+          </span>
+        )}
+        {live && n != null && (
+          <span className="ml-auto flex h-6 shrink-0 items-center gap-1 rounded-md bg-black/75 px-2 font-mono text-ink-2 tnum" title="Persoane urmărite în cadru">
+            <UsersRound className="size-3" />
+            {n}
+          </span>
         )}
       </figcaption>
       {c && <CamSettings id={id} direction={c.direction} />}
     </figure>
   )
 }
+
+/** imaginea live: cadre cerute pe rând (~9 pe secundă), fără să țină o conexiune deschisă */
+function LiveImg({ id, alt, className }: { id: string; alt: string; className: string }) {
+  const ref = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    let alive = true
+    let url = ""
+    ;(async () => {
+      while (alive) {
+        const t0 = performance.now()
+        try {
+          const r = await fetch(`/snap/${id}`, { cache: "no-store" })
+          if (r.status === 200 && alive) {
+            const u = URL.createObjectURL(await r.blob())
+            if (ref.current) ref.current.src = u
+            if (url) URL.revokeObjectURL(url)
+            url = u
+          }
+        } catch {
+          // serverul repornește: încercăm din nou
+        }
+        await new Promise((res) => setTimeout(res, Math.max(20, 110 - (performance.now() - t0))))
+      }
+    })()
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [id])
+  return <img ref={ref} alt={alt} className={className} />
+}
+
+const DIRS: [string, string][] = [
+  ["right", "Spre dreapta"],
+  ["left", "Spre stânga"],
+  ["up", "În sus"],
+  ["down", "În jos"],
+  ["auto", "Automat"],
+  ["off", "Oprit"],
+]
 
 function CamSettings({ id, direction }: { id: string; direction: string }) {
   const [turb, setTurb] = useState(3)
@@ -86,14 +146,15 @@ function CamSettings({ id, direction }: { id: string; direction: string }) {
         <Button
           size="icon-sm"
           variant="secondary"
-          className="absolute right-2 bottom-2 bg-bp-bg/80 opacity-0 backdrop-blur group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+          className="absolute right-1.5 bottom-1.5 bg-black/75 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
           aria-label={`Setări ${id.toUpperCase()}`}
         >
           <SlidersHorizontal />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="end" className="w-64">
+      <PopoverContent side="bottom" align="end" className="w-64">
         <div className="grid gap-4">
+          <div className="text-[13px] font-semibold">Setări {id.toUpperCase()}</div>
           <div className="grid gap-2">
             <Label>Sensul normal de mers</Label>
             <Select defaultValue={direction} onValueChange={(v) => send("direction", v)}>

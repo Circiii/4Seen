@@ -1,12 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
-@import "@fontsource/barlow-condensed/latin-600.css";
-@import "@fontsource/barlow-condensed/latin-ext-600.css";
-@import "@fontsource/barlow-condensed/latin-700.css";
-@import "@fontsource/barlow-condensed/latin-ext-700.css";
+@import "./fonts.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -56,9 +51,10 @@
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --font-display: "Barlow Condensed", "Geist Variable", sans-serif;
+  --font-sans: "Montserrat Variable", ui-sans-serif, system-ui, sans-serif;
+  /* cifrele și codurile (ore, ETA, CAM1) folosesc tot Montserrat, cu cifre de lățime fixă */
+  --font-mono: "Montserrat Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "League Gothic", "Arial Narrow", sans-serif;
   --font-heading: var(--font-display);
 
   --color-bp-bg: var(--bp-bg);
@@ -125,8 +121,6 @@
   body {
     @apply bg-background text-foreground;
     font-size: 14px;
-    letter-spacing: -0.006em;
-    font-feature-settings: "ss01";
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -146,17 +140,13 @@
   }
 }
 
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
 @utility tnum {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
-}
-
-@utility label-caps {
-  font-size: 11px;
-  line-height: 1;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 /* ---------- harta (SVG desenat imperativ în lib/sitemap.ts) ---------- */
@@ -167,57 +157,45 @@
 .map .surf.s2 { stroke-opacity: 0.07; animation-delay: -2.3s; }
 .map .surf.s3 { stroke-opacity: 0.045; animation-delay: -4.6s; }
 @keyframes fs-surf { 50% { transform: translate(14px, 2.5px); } }
-.map .sealabel { font: 500 7.5px var(--font-sans); fill: #8aa3ad; fill-opacity: 0.5; letter-spacing: 3.5px; }
+.map .sealabel { font: 600 9px var(--font-sans); fill: #8aa3ad; fill-opacity: 0.5; letter-spacing: 3.5px; }
 .map .fence { fill: rgb(255 255 255 / 0.012); stroke: rgb(255 255 255 / 0.22); stroke-width: 1; stroke-dasharray: 0.1 4; stroke-linecap: round; }
 .map .road { stroke: #121312; stroke-width: 13; stroke-linecap: round; }
 .map .roadmid { stroke: rgb(255 255 255 / 0.08); stroke-width: 0.8; stroke-dasharray: 8 10; }
-.map .lot { fill: #0c0d0c; stroke: rgb(255 255 255 / 0.07); }
-.map .lotline { stroke: rgb(255 255 255 / 0.07); stroke-width: 0.8; }
-.map .maplabel { font: 500 7px var(--font-sans); fill: #fff; fill-opacity: 0.4; }
+.map .maplabel { font: 500 9px var(--font-sans); fill: #fff; fill-opacity: 0.5; }
 .map .scale { stroke: rgb(255 255 255 / 0.5); stroke-width: 1; fill: none; }
 .map .svc { stroke: rgb(255 255 255 / 0.06); stroke-width: 6; stroke-linecap: round; }
-.map .heat { filter: url(#fsBlur); transition: fill 0.6s ease, opacity 0.6s ease; opacity: 0; }
-.map .heat.l3 { animation: fs-hpulse 2.4s ease-in-out infinite; }
-@keyframes fs-hpulse { 50% { opacity: 0.32; } }
-.map .zone { fill: rgb(255 255 255 / 0.02); stroke: rgb(255 255 255 / 0.16); stroke-width: 1; stroke-linejoin: round; transition: stroke 0.6s, stroke-dasharray 0.6s; }
+.map .zone { fill: rgb(255 255 255 / 0.025); stroke: rgb(255 255 255 / 0.16); stroke-width: 1; stroke-linejoin: round; transition: fill 0.6s, stroke 0.6s, stroke-dasharray 0.6s; }
 .map .zone.fc { stroke-dasharray: 3 3; }
-.map .zlabel { font: 600 8.6px var(--font-sans); fill: #fff; fill-opacity: 0.92; pointer-events: none; paint-order: stroke; stroke: #050505; stroke-width: 3px; stroke-opacity: 0.75; stroke-linejoin: round; }
-.map .zval { font: 600 7.2px var(--font-mono); pointer-events: none; paint-order: stroke; stroke: #050505; stroke-width: 3px; stroke-opacity: 0.75; stroke-linejoin: round; }
+.map .zlabel { font: 600 11px var(--font-sans); fill: #fff; fill-opacity: 0.92; pointer-events: none; paint-order: stroke; stroke: #050505; stroke-width: 3px; stroke-opacity: 0.75; stroke-linejoin: round; }
+.map .zval { font: 600 9px var(--font-mono); pointer-events: none; paint-order: stroke; stroke: #050505; stroke-width: 3px; stroke-opacity: 0.75; stroke-linejoin: round; }
 .map .crowd { fill: none; stroke-linecap: round; stroke-width: 2.6; }
 .map .crowd.l0, .map .crowd.l1 { stroke: #fff; stroke-opacity: 0.42; }
 .map .crowd.l2 { stroke: var(--bp-gold); stroke-opacity: 0.75; }
 .map .crowd.l3 { stroke: var(--bp-red); stroke-opacity: 0.85; }
 .map .stage { fill: #121312; stroke: rgb(255 255 255 / 0.32); stroke-width: 1; }
-.map .stagelabel { font: 700 8px var(--font-display); fill: #fff; fill-opacity: 0.85; letter-spacing: 1.6px; }
-.map .beam { animation: fs-beam 5s ease-in-out infinite; }
-.map .beam.b2 { animation-delay: -2s; }
-@keyframes fs-beam { 50% { opacity: 0.5; } }
+.map .stagelabel { font: 400 13px var(--font-display); fill: #fff; fill-opacity: 0.85; letter-spacing: 1.2px; }
 .map .cone { fill: rgb(255 255 255 / 0.03); stroke: rgb(255 255 255 / 0.16); stroke-width: 0.8; stroke-linejoin: round; transition: fill 0.4s, stroke 0.4s; }
 .map .cam.alert .cone { fill: rgb(255 69 58 / 0.16); stroke: var(--bp-red); animation: fs-calert 1.2s ease-in-out infinite; }
 @keyframes fs-calert { 50% { fill: rgb(255 69 58 / 0.05); } }
 .map .cam.off { opacity: 0.35; }
 .map .camdot { fill: #fff; }
 .map .cam.alert .camdot { fill: var(--bp-red); }
-.map .camtag rect { fill: #050505; fill-opacity: 0.9; stroke: rgb(255 255 255 / 0.3); stroke-width: 0.6; }
-.map .camtag text { font: 600 5.6px var(--font-mono); fill: #fff; }
-.map .cam.alert .camtag rect { stroke: var(--bp-red); fill: var(--bp-red); fill-opacity: 1; }
+.map .lead { stroke: rgb(255 255 255 / 0.32); stroke-width: 1; stroke-dasharray: 2 3; }
+.map .lead.hot { stroke: var(--bp-red); stroke-width: 1.6; stroke-dasharray: none; }
+.map .leadend { fill: rgb(255 255 255 / 0.6); }
+.map .leadend.hot { fill: var(--bp-red); }
 .map .medpt { fill: #050505; stroke: #fff; stroke-opacity: 0.8; stroke-width: 1.1; }
 .map .medx { stroke: #fff; stroke-opacity: 0.85; stroke-width: 1.8; stroke-linecap: round; }
 .map .gate { stroke: rgb(255 255 255 / 0.6); stroke-width: 2.5; stroke-linecap: round; }
-.map .nlabel { font: 500 7px var(--font-sans); fill: #fff; fill-opacity: 0.5; }
+.map .nlabel { font: 500 9px var(--font-sans); fill: #fff; fill-opacity: 0.55; }
 .map .team { transition: transform 0.25s linear; }
 .map .team .ring { fill: #0c0d0c; stroke: rgb(255 255 255 / 0.75); stroke-width: 1.3; transition: fill 0.3s, stroke 0.3s; }
-.map .team .tid { font: 700 6.4px var(--font-mono); fill: #fff; }
+.map .team .tid { font: 700 8px var(--font-mono); fill: #fff; }
 .map .team.busy .ring { fill: var(--bp-green); stroke: var(--bp-green); }
 .map .team.busy .tid { fill: #000; }
-.map .team .halo { fill: none; stroke: var(--bp-green); stroke-width: 1.5; opacity: 0; }
-.map .team.hl .halo { animation: fs-halo 1.8s ease-out infinite; }
-@keyframes fs-halo { 0% { r: 9; opacity: 0.8; } 100% { r: 26; opacity: 0; } }
-.map .inc .pulse { fill: none; stroke-width: 1.5; animation: fs-ipulse 1.8s ease-out infinite; }
-.map .inc .pulse.p2 { animation-delay: 0.9s; }
+.map .team.hl .ring { stroke: #fff; stroke-width: 2.4; }
+.map .inc .pulse { fill: none; stroke-width: 1.5; animation: fs-ipulse 2s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
 @keyframes fs-ipulse { 0% { r: 6; opacity: 0.9; } 100% { r: 40; opacity: 0; } }
-.map .inc .aim { fill: none; stroke-width: 1; stroke-dasharray: 3 3.3; animation: fs-spin 8s linear infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes fs-spin { to { transform: rotate(360deg); } }
 .map .route { fill: none; stroke: var(--bp-green); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .map .route-under { fill: none; stroke: #050505; stroke-width: 7; stroke-opacity: 0.8; stroke-linecap: round; stroke-linejoin: round; }
 .map .route-flow { fill: none; stroke: #050505; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0.1 9; animation: fs-flow 0.9s linear infinite; }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Digits } from "@/components/digits"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { useStore } from "@/lib/store"
@@ -16,7 +17,7 @@ export function AuditSheet({ children }: { children: ReactNode }) {
       <SheetTrigger asChild>{children}</SheetTrigger>
       <SheetContent className="flex w-[440px] flex-col gap-0 border-edge-2 bg-s1 p-0 sm:max-w-[440px]">
         <SheetHeader className="border-b border-edge p-4">
-          <SheetTitle className="font-display text-[26px] font-semibold uppercase">Jurnal</SheetTitle>
+          <SheetTitle className="font-display text-[32px] font-normal uppercase">Jurnal</SheetTitle>
           <SheetDescription>Fiecare detecție, alocare și confirmare, cu ora exactă.</SheetDescription>
         </SheetHeader>
 
@@ -53,7 +54,9 @@ function Kpi({ k, v }: { k: string; v: string }) {
   return (
     <div className="bg-s1 px-4 py-3">
       <dt className="text-[12px] text-ink-3">{k}</dt>
-      <dd className="mt-1 font-display text-[24px] leading-none font-semibold tnum">{v}</dd>
+      <dd className="mt-1 font-display text-[30px] leading-none">
+        <Digits s={v} />
+      </dd>
     </div>
   )
 }

@@ -1,0 +1,25 @@
+/* Clasele de font ale telefonului; fețele de font sunt în src/fonts.css */
+.team-app {
+  font-family: "Montserrat Variable", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0;
+  font-feature-settings: normal;
+}
+.team-app .tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+.team-title {
+  font-family: "League Gothic", "Arial Narrow", sans-serif;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+}
+/* League Gothic are cifre proporționale: fiecare cifră primește aceeași lățime ca să nu tremure numărătoarea */
+.team-digit {
+  display: inline-block;
+  width: 0.36em;
+  text-align: center;
+}
+.team-digit.colon {
+  width: 0.2em;
+}

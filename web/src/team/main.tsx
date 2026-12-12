@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import { MotionConfig } from "motion/react"
 
 import "@/index.css"
+import "./fonts.css"
 import { boot } from "@/lib/store"
 import { TeamApp } from "./TeamApp"
 

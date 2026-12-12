@@ -1,31 +1,44 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { BellRing, Cctv, Route as RouteIcon } from "lucide-react"
+import { BellRing, Check, CctvOff, MapPin, WifiOff } from "lucide-react"
 import { SiteMap } from "@/lib/sitemap"
 import { useStore } from "@/lib/store"
-import { ACK_WINDOW, mmss, ROLE, TYPE_HINT, TYPE_LABEL, TYPE_TONE } from "@/lib/format"
+import { ACK_WINDOW, ago, mmss, ROLE, TYPE_HINT, TYPE_LABEL, TYPE_TONE } from "@/lib/format"
 import { useNow } from "@/lib/hooks"
-import type { Graph, Incident, Team } from "@/lib/types"
+import type { Graph, Incident, IncStatus, Team } from "@/lib/types"
 
-const TID = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "").toUpperCase()
+// /echipa/M1 în producție; ?t=M1 pe serverul de dezvoltare
+const TID = (
+  new URLSearchParams(location.search).get("t") ||
+  decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "")
+).toUpperCase()
 const SITE = { x0: -20, y0: -10, x1: 720, y1: 430 }
 const EASE = [0.16, 1, 0.3, 1] as const
-const CTA: Record<string, [string, string]> = {
+
+/** acțiunea următoare pentru fiecare stare: endpoint + text pe buton */
+const NEXT: Partial<Record<IncStatus, [string, string]>> = {
   alocat: ["preiau", "Preiau"],
   "în drum": ["ajuns", "Am ajuns"],
   "la fața locului": ["rezolvat", "Rezolvat"],
 }
-const STATUS_TXT: Record<string, string> = {
-  liber: "liber",
-  alocat: "alertă nouă",
-  "în drum": "în drum",
-  "la fața locului": "la fața locului",
-  repoziționare: "se mută",
-  offline: "fără conexiune",
+const STATUS: Partial<Record<IncStatus, string>> = {
+  alocat: "Alertă nouă",
+  "în drum": "În drum",
+  "la fața locului": "La fața locului",
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const act = (a: string) => fetch(`/api/team/${TID}/${a}`, { method: "POST" }).catch(() => {})
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** cifre cu lățime fixă, ca timpul să nu sară când se schimbă (League Gothic nu are tnum) */
+function Digits({ s }: { s: string }) {
+  return [...s].map((c, k) => (
+    <span key={k} className={c === ":" ? "team-digit colon" : /\d/.test(c) ? "team-digit" : undefined}>
+      {c}
+    </span>
+  ))
+}
 
 function myInc(teams: Record<string, Team>, incs: Record<string, Incident>): Incident | null {
   const t = teams[TID]
@@ -34,9 +47,10 @@ function myInc(teams: Record<string, Team>, incs: Record<string, Incident>): Inc
   return Object.values(incs).filter((i) => i.team === TID && i.status !== "rezolvat").sort((x, y) => y.ts - x.ts)[0] ?? null
 }
 
-function routePath(t: Team | undefined, i: Incident) {
-  const p = t?.path || i.route?.path || []
-  return t && t.status === "în drum" ? p.slice((t.leg_i || 0) + 1) : p
+/** nodurile rămase din traseul echipei (spre incident sau spre noul post) */
+function routePath(t: Team | undefined, i: Incident | null) {
+  const p = t?.path || i?.route?.path || []
+  return t && (t.status === "în drum" || t.status === "repoziționare") ? p.slice((t.leg_i || 0) + 1) : p
 }
 
 /** ETA și metri rămași, din poziția reală a echipei pe traseu */
@@ -94,6 +108,7 @@ export function TeamApp() {
 
   const svgRef = useRef<SVGSVGElement>(null)
   const sheetRef = useRef<HTMLElement>(null)
+  const headRef = useRef<HTMLElement>(null)
   const phoneRef = useRef<HTMLElement>(null)
   const mapRef = useRef<SiteMap | null>(null)
   const [armed, setArmed] = useState(false)
@@ -103,6 +118,7 @@ export function TeamApp() {
 
   const t = teams[TID]
   const i = myInc(teams, incs)
+  const moving = !i && t?.status === "repoziționare"
 
   useEffect(() => {
     if (!graph) return
@@ -130,30 +146,30 @@ export function TeamApp() {
     if (!m) return
     m.setTeams(teams, TID)
     m.setIncidents(i ? [i] : [], i?.id ?? null)
-    if (!i || here || !t) m.setRoutes([])
-    else m.setRoutes([{ path: routePath(t, i), start: [t.x, t.y], end: [i.x, i.y] }])
-  }, [teams, i, t, here])
+    if (i && t && !here) m.setRoutes([{ path: routePath(t, i), start: [t.x, t.y], end: [i.x, i.y] }])
+    else if (moving && t?.path) m.setRoutes([{ path: routePath(t, null), start: [t.x, t.y] }])
+    else m.setRoutes([])
+  }, [teams, i, t, here, moving])
 
-  // încadrăm echipa + traseul în zona rămasă liberă deasupra foii
+  // încadrăm echipa + traseul în zona de hartă rămasă între antet și foaie
   const vb = useRef<number[] | null>(null)
   const vbT = useRef<number[]>([0, 0, 0, 0])
   const raf = useRef(0)
   const frame = useCallback(() => {
-    const phone = phoneRef.current, sheet = sheetRef.current, svg = svgRef.current
-    if (!phone || !sheet || !svg || !graph) return
+    const phone = phoneRef.current, sheet = sheetRef.current, head = headRef.current, svg = svgRef.current
+    if (!phone || !sheet || !head || !svg || !graph) return
     const W = phone.clientWidth, H = phone.clientHeight
     if (!W || !H) return
-    const top = 72, vis = Math.max(110, H - sheet.offsetHeight - top - 8)
+    const top = head.offsetHeight, vis = Math.max(110, H - sheet.offsetHeight - top)
     const pts: [number, number][] = []
     if (t) pts.push([t.x, t.y])
-    if (i) {
-      pts.push([i.x, i.y])
-      if (t && !here) for (const n of routePath(t, i)) { const nd = graph.nodes[n]; if (nd) pts.push([nd.x, nd.y]) }
-    }
+    if (i) pts.push([i.x, i.y])
+    if (t && ((i && !here) || moving)) for (const n of routePath(t, i)) { const nd = graph.nodes[n]; if (nd) pts.push([nd.x, nd.y]) }
     if (!pts.length) pts.push([350, 210])
+    const focus = pts.length > 1
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = i ? 46 : 0
-    const bw = Math.max(x1 - x0 + 2 * pad, i ? 190 : 300), bh = Math.max(y1 - y0 + 2 * pad, i ? 140 : 300)
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = focus ? 40 : 0
+    const bw = Math.max(x1 - x0 + 2 * pad, focus ? 190 : 300), bh = Math.max(y1 - y0 + 2 * pad, focus ? 140 : 300)
     const s = Math.min(W / bw, vis / bh), vw = W / s, vh = vis / s
     const fit = (c: number, a: number, b: number, v: number) => (v >= b - a ? (a + b) / 2 : clamp(c, a + v / 2, b - v / 2))
     const cx = fit((x0 + x1) / 2, SITE.x0, SITE.x1, vw), cy = fit((y0 + y1) / 2, SITE.y0, SITE.y1, vh)
@@ -173,7 +189,7 @@ export function TeamApp() {
       apply()
     }
     raf.current = requestAnimationFrame(ease)
-  }, [graph, t, i, here])
+  }, [graph, t, i, here, moving])
 
   useLayoutEffect(() => { frame() })
   useEffect(() => {
@@ -195,146 +211,214 @@ export function TeamApp() {
     return () => removeEventListener("pointerdown", h)
   }, [])
 
-  const status = !online ? "offline" : t?.status ?? "liber"
   const tone = i ? TYPE_TONE[i.type] : "crit"
-  const toneCls = tone === "crit" ? "text-crit" : "text-warn"
   const rem = i && graph ? remaining(graph, t, i) : { secs: null, m: null }
   const gain = i && i.naive_eta && i.eta != null ? i.naive_eta - i.eta : 0
-  const [action, label] = i ? CTA[i.status] ?? CTA.alocat : ["", ""]
+  const [action, label] = i ? NEXT[i.status] ?? NEXT.alocat! : ["", ""]
   const ackLeft = i?.status === "alocat" && i.t_assign ? Math.max(0, ACK_WINDOW - (nowS - i.t_assign)) : null
+  const post = t && graph?.nodes[t.node]?.name
+  const dest = moving && t?.path?.length ? graph?.nodes[t.path[t.path.length - 1]]?.name : null
+
+  const toneText = tone === "crit" ? "text-crit" : "text-warn"
+  const statusText = i?.status === "alocat" ? toneText : "text-go"
 
   return (
-    <div className="flex h-dvh items-center justify-center bg-bp-bg">
+    <div className="team-app flex h-dvh items-center justify-center bg-bp-bg">
       <main
         ref={phoneRef}
         className="relative h-dvh w-full max-w-[440px] overflow-hidden bg-bp-bg select-none sm:h-[min(calc(100dvh-40px),900px)] sm:rounded-2xl sm:border sm:border-edge-2"
       >
         <svg ref={svgRef} className="absolute inset-0 size-full" aria-hidden="true" />
 
-        <div className="absolute top-[calc(14px+env(safe-area-inset-top))] left-1/2 z-10 flex h-10 -translate-x-1/2 items-center gap-2.5 rounded-full border border-edge-2 bg-bp-bg/90 px-4 whitespace-nowrap backdrop-blur">
-          <span className="font-mono text-[13px] font-semibold">{TID || "–"}</span>
-          <span className="text-[14px] text-ink-2">{t ? ROLE[t.type] : "Echipă"}</span>
-          <span className="h-3.5 w-px bg-edge-2" />
-          <span className="flex items-center gap-1.5 text-[13px]">
-            <span
-              className={`size-2 rounded-full ${
-                status === "offline" ? "bg-ink-3" : status === "alocat" ? "animate-pulse bg-crit" : status === "liber" ? "bg-ink-2" : "bg-go"
-              }`}
-            />
-            <span className={status === "liber" || status === "offline" ? "text-ink-2" : "text-ink"}>{STATUS_TXT[status] ?? status}</span>
+        <header
+          ref={headRef}
+          className="absolute inset-x-0 top-0 z-10 flex h-[calc(52px+env(safe-area-inset-top))] items-center gap-2 border-b border-edge bg-bp-bg px-4 pt-[env(safe-area-inset-top)]"
+        >
+          <span className="team-title text-[26px] leading-none">{TID || "–"}</span>
+          <span className="text-[14px] font-semibold">{t ? ROLE[t.type] : "Echipă"}</span>
+          <span className="ml-auto flex items-center gap-1.5 text-[13px]">
+            {online ? (
+              <>
+                <span className="size-1.5 rounded-full bg-go" />
+                <span className="text-ink-2">Conectat</span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="size-4 text-ink-2" />
+                <span>Fără conexiune</span>
+              </>
+            )}
           </span>
-        </div>
+        </header>
 
         <motion.section
           ref={sheetRef}
           layout
           transition={{ duration: 0.35, ease: EASE }}
-          className="absolute inset-x-0 bottom-0 z-10 rounded-t-2xl border border-b-0 border-edge-2 bg-s1 px-5 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))]"
+          className="absolute inset-x-0 bottom-0 z-10 max-h-[calc(100%-52px-env(safe-area-inset-top))] overflow-y-auto rounded-t-[16px] border-t border-edge-2 bg-s1 px-4 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
         >
-          <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-s3" />
           <AnimatePresence mode="wait" initial={false}>
-            {!ready || !i ? (
+            {!ready || !t || !i ? (
               <motion.div
                 key="idle"
-                initial={{ opacity: 0, y: 12 }}
+                initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.25, ease: EASE }}
-                className="flex flex-col gap-4 pb-1"
+                exit={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.22, ease: EASE }}
+                className="flex flex-col gap-4"
               >
                 <div>
-                  <div className="font-display text-[34px] leading-none font-bold uppercase">Liber</div>
-                  <p className="mt-2 text-[15px] text-ink-2">Alertele apar aici, cu locul exact și drumul cel mai rapid.</p>
+                  <div className="flex items-center gap-2.5">
+                    <span className={`size-2.5 shrink-0 rounded-full ${!ready || !t ? "bg-ink-3" : moving ? "bg-next" : "bg-go"}`} />
+                    <h1 className="team-title text-[40px] leading-[0.9]">
+                      {!ready ? "Se conectează" : !t ? "Echipă necunoscută" : moving ? "Te muți" : "Liber"}
+                    </h1>
+                    {ready && post && !moving && (
+                      <span className="ml-auto flex min-w-0 items-center gap-1 text-[13px] text-ink-2">
+                        <MapPin className="size-3.5 shrink-0" />
+                        <span className="truncate">{post}</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-2 text-[14px] leading-snug text-ink-2">
+                    {!ready
+                      ? "Se încarcă harta și echipa."
+                      : !t
+                        ? `Nu există echipa ${TID || "din link"}. Deschide linkul primit de la dispecer.`
+                        : moving
+                          ? <>Spre <span className="text-ink">{dest ?? "noul post"}</span>. Prognoza arată un vârf de cazuri acolo.</>
+                          : "Alertele apar aici, cu locul exact și drumul cel mai rapid."}
+                  </p>
                 </div>
-                {!armed && (
+                {ready && t && (armed ? (
+                  <p className="flex items-center gap-2 border-t border-edge pt-3 text-[13px] text-ink-2">
+                    <Check className="size-4 text-go" />
+                    Sunet și vibrație pornite
+                  </p>
+                ) : (
                   <button
                     onClick={arm}
-                    className="flex h-14 items-center justify-center gap-2 rounded-xl border border-edge-2 bg-s2 text-[16px] font-semibold active:scale-[0.98]"
+                    className="flex h-14 items-center justify-center gap-2 rounded-[12px] border border-edge-2 bg-s2 text-[15px] font-semibold transition-transform active:scale-[0.98]"
                   >
                     <BellRing className="size-5" />
-                    Activează sunetul și vibrația
+                    Pornește sunetul și vibrația
                   </button>
-                )}
+                ))}
               </motion.div>
             ) : (
               <motion.div
                 key={i.id}
-                initial={{ opacity: 0, y: 16 }}
+                initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.35, ease: EASE }}
+                exit={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.3, ease: EASE }}
                 className="flex flex-col gap-3"
               >
+                <p className="flex items-baseline gap-2 text-[13px]">
+                  <span className={`font-semibold ${statusText}`}>{STATUS[i.status] ?? cap(i.status)}</span>
+                  <span className="text-ink-3 tnum">{i.id}</span>
+                  <span className="ml-auto text-ink-3 tnum">acum {ago(i.ts)}</span>
+                </p>
+
                 <div>
-                  <h1 className={`font-display text-[40px] leading-[0.9] font-bold uppercase ${toneCls}`}>{TYPE_LABEL[i.type]}</h1>
-                  <p className="mt-2 truncate text-[16px] font-medium">{i.zone_name}</p>
-                  <p className="text-[13px] text-ink-3">{TYPE_HINT[i.type]}</p>
+                  <h1 className={`team-title text-[56px] leading-[0.86] ${toneText}`}>{TYPE_LABEL[i.type]}</h1>
+                  <p className="mt-2 truncate text-[16px] font-semibold">{i.zone_name}</p>
+                  <p className="mt-0.5 text-[14px] text-ink-2">{TYPE_HINT[i.type]}</p>
                 </div>
 
-                <div className="relative aspect-video overflow-hidden rounded-xl border border-edge bg-s2 [@media(max-height:880px)]:aspect-[2/1] [@media(max-height:720px)]:aspect-[21/9]">
-                  {i.clip ? (
-                    <video key={i.clip} src={i.clip} poster={i.thumb} autoPlay muted loop playsInline className="absolute inset-0 size-full object-cover" />
-                  ) : i.thumb ? (
-                    <img src={i.thumb} alt="" className="absolute inset-0 size-full object-cover" />
-                  ) : (
-                    <div className="absolute inset-0 grid place-items-center px-6 text-center text-[13px] text-ink-3">
-                      {i.clip_note ? i.clip_note.charAt(0).toUpperCase() + i.clip_note.slice(1) : "Se pregătește clipul"}
+                {i.clip || i.thumb ? (
+                  <figure className="flex flex-col gap-1.5">
+                    <div className="relative aspect-video max-h-[max(96px,min(26dvh,calc(100dvh-620px)))] overflow-hidden rounded-[10px] bg-s2">
+                      {i.clip ? (
+                        <video key={i.clip} src={i.clip} poster={i.thumb} autoPlay muted loop playsInline className="absolute inset-0 size-full object-cover" />
+                      ) : (
+                        <img src={i.thumb} alt="" className="absolute inset-0 size-full object-cover" />
+                      )}
                     </div>
-                  )}
-                  {i.camera && (
-                    <span className="absolute top-2 left-2 flex h-6 items-center gap-1 rounded-md bg-bp-bg/80 px-2 font-mono text-[11px] backdrop-blur">
-                      <Cctv className="size-3.5" />
-                      {i.camera.toUpperCase()}
-                    </span>
-                  )}
-                </div>
-                {i.caption && <p className="text-[14px] leading-snug">„{i.caption}”</p>}
+                    <figcaption className="text-[12px] text-ink-3">
+                      {i.camera && <span className="font-semibold text-ink-2">{i.camera.toUpperCase()} · </span>}
+                      Fețe pixelate, clip șters automat
+                    </figcaption>
+                  </figure>
+                ) : (
+                  <p className="flex items-center gap-2 text-[13px] text-ink-3">
+                    <CctvOff className="size-4 shrink-0" />
+                    {cap(i.clip_note || "se pregătește clipul")}
+                  </p>
+                )}
+                {i.caption && <p className="line-clamp-2 text-[14px] leading-snug">„{i.caption}”</p>}
 
                 {here ? (
-                  <div className="font-display text-[34px] leading-none font-bold text-go uppercase">Ai ajuns</div>
-                ) : (
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-                    <span className="font-display text-[68px] leading-[0.85] font-semibold tnum">{mmss(rem.secs)}</span>
-                    {rem.m != null && <span className="font-mono text-[18px] text-ink-2 tnum">{Math.round(rem.m)} m</span>}
-                    {gain > 10 && (
-                      <span className="flex basis-full items-center gap-1.5 text-[13px] text-go">
-                        <RouteIcon className="size-4" />
-                        Cu {mmss(gain)} mai repede decât prin mulțime
+                  <div className="flex h-[52px] items-center gap-2.5 border-y border-edge">
+                    <Check className="size-5 text-go" />
+                    <span className="text-[16px] font-semibold">
+                      Pe loc{i.t_arrive ? <> de <span className="tnum">{mmss(nowS - i.t_arrive)}</span></> : null}
+                    </span>
+                    {i.t_arrive && (
+                      <span className="ml-auto text-[13px] text-ink-3">
+                        sosit în <span className="tnum">{mmss(i.t_arrive - i.t_detect)}</span>
                       </span>
                     )}
                   </div>
-                )}
-
-                {ackLeft != null && (
-                  <div>
-                    <div className="flex justify-between text-[12px] text-ink-2">
-                      <span>Confirmă sau trece la următoarea echipă</span>
-                      <span className="font-mono tnum">{mmss(ackLeft)}</span>
-                    </div>
-                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-s3">
-                      <div className="h-full bg-warn transition-[width] duration-1000 ease-linear" style={{ width: `${(ackLeft / ACK_WINDOW) * 100}%` }} />
+                ) : (
+                  <div className="flex items-center gap-4 border-t border-edge pt-3">
+                    <span className="team-title text-[64px] leading-[0.8]">
+                      <Digits s={mmss(rem.secs)} />
+                    </span>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      {rem.m != null && (
+                        <span className="text-[14px] text-ink-2">
+                          <span className="font-semibold text-ink tnum">{Math.round(rem.m)} m</span> până acolo
+                        </span>
+                      )}
+                      {gain > 10 && (
+                        <span className="text-[13px] font-medium text-go">
+                          <span className="tnum">{mmss(gain)}</span> câștigat ocolind mulțimea
+                        </span>
+                      )}
                     </div>
                   </div>
                 )}
 
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setBusy(true)
-                    setTimeout(() => setBusy(false), 1200)
-                    buzz(30)
-                    act(action)
-                  }}
-                  className="h-16 rounded-xl bg-go font-display text-[24px] font-bold tracking-[0.04em] text-black uppercase transition-transform hover:bg-go-hi active:scale-[0.98] disabled:opacity-60"
-                >
-                  {label}
-                </button>
-                {action === "preiau" && (
-                  <button onClick={() => act("refuz")} className="-mt-1 h-10 self-center rounded-full px-6 text-[15px] text-ink-2 active:bg-s2">
-                    Nu pot
-                  </button>
-                )}
-                <p className="text-center text-[11px] text-ink-3">Fețe pixelate. Clipul se șterge automat.</p>
+                <div className="flex flex-col gap-2 pt-1">
+                  <div className="flex gap-2">
+                    {action === "preiau" && (
+                      <button
+                        onClick={() => act("refuz")}
+                        className="h-[60px] w-[92px] shrink-0 rounded-[12px] border border-edge-2 bg-s2 text-[15px] font-semibold text-ink-2 transition-transform active:scale-[0.98]"
+                      >
+                        Nu pot
+                      </button>
+                    )}
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true)
+                        setTimeout(() => setBusy(false), 1200)
+                        buzz(30)
+                        act(action)
+                      }}
+                      className="relative h-[60px] flex-1 overflow-hidden rounded-[12px] bg-go text-black transition-transform active:scale-[0.98] disabled:opacity-60"
+                    >
+                      {ackLeft != null && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-0 right-0 bg-black/20 transition-[width] duration-1000 ease-linear"
+                          style={{ width: `${(1 - ackLeft / ACK_WINDOW) * 100}%` }}
+                        />
+                      )}
+                      <span className="relative text-[18px] font-bold">{label}</span>
+                      {ackLeft != null && (
+                        <span className="absolute top-1/2 right-4 -translate-y-1/2 text-[15px] font-semibold text-black/70 tnum">
+                          {mmss(ackLeft)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  {ackLeft != null && (
+                    <p className="text-center text-[12px] text-ink-3">Fără confirmare, alerta trece la altă echipă.</p>
+                  )}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>

@@ -3,15 +3,14 @@ import { useStore } from "@/lib/store"
 import { beep } from "@/lib/hooks"
 import { TopBar } from "./TopBar"
 import { MapView } from "./MapView"
-import { Cameras } from "./Cameras"
 import { Teams } from "./Teams"
 import { IncidentPanel } from "./IncidentPanel"
 import { Forecast } from "./Forecast"
-import { PhoneLink } from "./PhoneLink"
 
 export function App() {
   const ready = useStore((s) => s.ready)
   const lastNew = useStore((s) => s.lastNew)
+  const view = useStore((s) => s.view)
 
   useEffect(() => {
     if (lastNew) beep(2)
@@ -29,20 +28,22 @@ export function App() {
   }
 
   return (
-    <div className="grid h-full grid-rows-[56px_1fr] overflow-hidden">
+    <div className="grid h-full grid-rows-[52px_1fr] overflow-hidden">
       <TopBar />
-      <div className="grid min-h-0 grid-cols-[280px_1fr_360px] 2xl:grid-cols-[312px_1fr_392px]">
-        <aside className="flex min-h-0 flex-col border-r border-edge bg-s1" aria-label="Camere și echipe">
-          <Cameras />
-          <Teams />
-          <PhoneLink />
-        </aside>
+      <div className="grid min-h-0 grid-cols-[1fr_376px] 2xl:grid-cols-[1fr_420px]">
         <main className="flex min-h-0 min-w-0 flex-col">
           <MapView />
-          <Forecast />
         </main>
-        <aside className="flex min-h-0 flex-col border-l border-edge bg-s1" aria-label="Incidente">
-          <IncidentPanel />
+        {/* un singur panou, după situație: prognoza la cerere, altfel incidentul activ (sau liniștea) și echipele */}
+        <aside className="flex min-h-0 flex-col border-l border-edge bg-s1" aria-label={view === "next" ? "Prognoză" : "Incidente și echipe"}>
+          {view === "next" ? (
+            <Forecast />
+          ) : (
+            <>
+              <IncidentPanel />
+              <Teams />
+            </>
+          )}
         </aside>
       </div>
     </div>

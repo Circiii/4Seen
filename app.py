@@ -1,4 +1,4 @@
-"""VEGHE — centru de comandă pentru siguranța mulțimii (HACKSTAGE 2026).
+"""4seen — centru de comandă pentru siguranța mulțimii (HACKSTAGE 2026).
 
 Rulare:  .venv\\Scripts\\python app.py --cam cam1=0:foh   (webcam în zona „Fața scenei Main”)
          .venv\\Scripts\\python app.py --cam cam1=0:foh --cam cam2=videos\\crowd.mp4:main
@@ -37,7 +37,7 @@ async def no_cache(request, call_next):
     # demo: pagina și fișierele statice mereu proaspete (fără versiuni vechi din cache)
     resp = await call_next(request)
     p = request.url.path
-    if p == "/" or p.startswith("/echipa") or p.endswith((".js", ".css", ".html")):
+    if p == "/" or p.startswith("/echipa") or p.endswith(".html"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -462,14 +462,17 @@ async def startup():
     asyncio.ensure_future(ticker())
 
 
+APP_DIR = os.path.join(HERE, "static", "app")  # interfața (React), construită din web/
+
+
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(HERE, "static", "index.html"))
+    return FileResponse(os.path.join(APP_DIR, "index.html"))
 
 
 @app.get("/echipa/{tid}")
 def team_page(tid: str):
-    return FileResponse(os.path.join(HERE, "static", "team.html"))
+    return FileResponse(os.path.join(APP_DIR, "team.html"))
 
 
 @app.get("/qr.svg")
@@ -636,5 +639,5 @@ if __name__ == "__main__":
                      blur=not a.no_blur, start_at=st)
         CAMERAS[cid] = cam
         cam.start()
-    print(f"VEGHE: http://localhost:{PORT}  |  telefon: http://{lan_ip()}:{PORT}/echipa/M1")
+    print(f"4seen: http://localhost:{PORT}  |  telefon: http://{lan_ip()}:{PORT}/echipa/M1")
     uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")

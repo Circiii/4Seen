@@ -67,8 +67,11 @@ CAMERAS: dict = {}
 
 # demo = clipurile din --cam; live = telefon, webcam, link. Fiecare mod își arată doar camerele lui.
 MODE = "demo"
-MAX_CAMS = 4  # câte camere încap în interfață, per mod
+MAX_CAMS = 6  # câte camere încap în interfață, per mod (o sală: câte un telefon în fiecare colț, plus două)
 PHONES: dict[str, WebSocket] = {}  # cid -> conexiunea telefonului care trimite cadre
+HTTP_PHONES: dict[str, float] = {}  # cid -> ultimul cadru primit prin HTTP (iPhone, unde wss cu certificat propriu nu merge)
+REMOVED: dict[str, float] = {}  # cid -> când a șters-o operatorul; cadrele întârziate nu o mai refac
+PHONE_LIVE_S = 3.0  # fără cadre atâta timp, telefonul HTTP nu mai e conectat
 VIEWERS: dict[str, set] = {}  # cid -> evenimentele clienților /ws/view care așteaptă un cadru nou
 LIVE_SEQ = {"n": 0}
 OPTS = {"model": "yolo11m-pose.pt", "down": 3.0, "blur": True}  # din linia de comandă, pt camerele noi
@@ -197,9 +200,22 @@ def default_mount(zone):
 
 
 def cam_geo(c):
-    """(poziție, direcție în grade, câmp vizual în grade, setată de operator?)"""
+    """(poziție, direcție în grade, câmp vizual în grade, setată de operator?)
+    Mai multe camere live în aceeași zonă, neașezate de operator: le împărțim pe o elipsă în interiorul zonei,
+    fiecare privind spre centru, ca telefoanele puse pe pereții unei săli: fiecare vede altă parte a zonei."""
     pos, head = default_mount(c.zone)
     fov = c.fov or (LIVE_FOV if c.kind != "demo" else 34.0 if c.zone == "camp" else DEMO_FOV)
+    if c.pos is None and c.kind != "demo":
+        sib = sorted(o.cam_id for o in list(CAMERAS.values())
+                     if o.zone == c.zone and o.pos is None and o.kind != "demo")
+        if len(sib) > 1 and c.cam_id in sib:
+            poly = ZONES[c.zone]["poly"]
+            tx, ty = centroid(poly)
+            ax = 0.35 * (max(p[0] for p in poly) - min(p[0] for p in poly))
+            ay = 0.35 * (max(p[1] for p in poly) - min(p[1] for p in poly))
+            th = math.atan2(pos[1] - ty, pos[0] - tx) + 2 * math.pi * sib.index(c.cam_id) / len(sib)
+            pos = (tx + ax * math.cos(th), ty + ay * math.sin(th))
+            head = round(math.degrees(math.atan2(ty - pos[1], tx - pos[0])) % 360, 1)
     if c.pos is not None:
         pos = c.pos
     if c.heading is not None:
@@ -218,7 +234,7 @@ def cam_info(c):
             "view_area_m2": float(c.view_area_m2), "placed": placed,
             "warming": now < c.warm_until,
             "signal_age": round(now - c.last_rx, 1) if c.last_rx else None,
-            "connected": (c.cam_id in PHONES) if c.kind == "phone" else None,
+            "connected": phone_connected(c.cam_id) if c.kind == "phone" else None,
             "bad_frames": int(c.bad_frames)}
 
 
@@ -437,7 +453,43 @@ def zone_obs():
         o["people"] = max(o["people"], int(max(c.persons, c.crowd_count)))
         if c.persons >= 5:  # cu puțini oameni indicele de turbulență nu spune nimic
             o["turb"] = max(o["turb"], float(c.turb_index) / max(float(c.turb_sens), 1e-3))
+    for o in obs.values():  # mai multe camere cu imagine în zonă: le adunăm, fără să numărăm de două ori
+        cams = [CAMERAS[i] for i in o["live"] if i in CAMERAS]
+        if len(cams) > 1:
+            w = share_weights(cams)
+            o["people"] = max(o["people"], int(round(sum(max(c.persons, c.crowd_count) * w[c.cam_id] for c in cams))))
     return obs
+
+
+def in_view(cam, geo, x, y):
+    """Punctul (x, y) de pe hartă e în conul camerei? Același con ca în project(): unghiul câmpului vizual,
+    de la 20% din adâncime până la adâncimea dedusă din suprafață."""
+    (px, py), head, fov, _ = geo
+    half = math.radians(fov) / 2
+    depth = math.sqrt(float(cam.view_area_m2) / max(math.tan(half), 0.05))
+    dx, dy = x - px, y - py
+    r = math.hypot(dx, dy)
+    if r < 0.2 * depth - 1e-6 or r > depth + 1e-6:
+        return False
+    a = (math.atan2(dy, dx) - math.radians(head) + math.pi) % (2 * math.pi) - math.pi
+    return abs(a) <= half + 1e-6
+
+
+def share_weights(cams, nx=12, ny=8):
+    """Cât din ce vede fiecare cameră e doar al ei. Eșantionăm cadrul camerei pe hartă și numărăm câte conuri
+    acoperă fiecare punct: un om văzut de k camere contează 1/k la fiecare. Conuri disjuncte: suma; același
+    loc văzut de toate: media. -> {cid: pondere în (0, 1]}"""
+    geos = {c.cam_id: cam_geo(c) for c in cams}
+    out = {}
+    for c in cams:
+        tot = 0.0
+        for i in range(nx):
+            for j in range(ny):
+                x, y = project(c, (i + 0.5) / nx, (j + 0.5) / ny)
+                k = sum(1 for o in cams if in_view(o, geos[o.cam_id], x, y))
+                tot += 1.0 / max(k, 1)
+        out[c.cam_id] = tot / (nx * ny)
+    return out
 
 
 def zone_alerts(zid, now, window=900):
@@ -1120,6 +1172,8 @@ async def api_cams_del(cid: str):
         return fail("Camerele demo nu se șterg.")
     cam.stop()
     del CAMERAS[cid]
+    REMOVED[cid] = time.time()
+    HTTP_PHONES.pop(cid, None)
     ws = PHONES.pop(cid, None)
     if ws is not None:  # telefonul află că a fost oprit și nu se mai reconectează (cod 4000)
         try:
@@ -1401,45 +1455,120 @@ async def ws_ep(ws: WebSocket):
         CLIENTS.discard(ws)
 
 
-@app.websocket("/ws/cam/{cid}")
-async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = "", area: str | None = None,
-                 pos: str | None = None, heading: str | None = None, fov: str | None = None,
-                 dir: str | None = None):
-    """Camera telefonului: primește cadre JPEG (binar) și răspunde o dată pe secundă cu ce vede serverul.
-    Calibrare opțională din URL: area (m², implicit 60), pos=x,y, heading, fov, dir (sens contra-flux).
-    La reconectare nu suprascrie ce a schimbat operatorul între timp.
-    Refuzurile vin ca {"error": ...} urmat de închidere cu codul 4000 (nu are rost reconectarea)."""
-    await ws.accept()
-    cam = CAMERAS.get(cid)
-    err = None
-    calib = {}
-    q = {k: v for k, v in (("area", area), ("pos", pos), ("heading", heading), ("fov", fov), ("dir", dir))
-         if v not in (None, "")}
+def phone_connected(cid):
+    return cid in PHONES or time.time() - HTTP_PHONES.get(cid, 0.0) < PHONE_LIVE_S
+
+
+def phone_stats(cam):
+    """Ce vede serverul în cadrele telefonului; telefonul îl arată pe ecran."""
+    return {"persons": int(cam.persons), "count": int(cam.crowd_count),
+            "fps": round(float(cam.fps), 1), "view_fps": round(float(cam.view_fps), 1),
+            "status": cam.status, "density": round(float(cam_density(cam)), 2),
+            "area": float(cam.view_area_m2), "warming": time.time() < cam.warm_until,
+            "bad_frames": int(cam.bad_frames), "id": cam.cam_id}
+
+
+def phone_join(cid, zone, label, q, dev):
+    """Un telefon începe (sau reia) trimiterea de cadre: verificări, camera nouă sau revenirea celei vechi.
+    `dev` e cheia aleatoare a telefonului: două telefoane cu același id nu se mai dau afară unul pe altul.
+    -> (cameră, None) sau (None, (cod, mesaj)); 4001 = id ocupat, telefonul își alege altul; 4000 = refuz."""
     try:
         calib = parse_calib(q)
     except ValueError as e:
-        err = str(e)
-    if err:
-        pass
-    elif not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", cid):
-        err = "Id de cameră invalid."
-    elif zone not in ZONES:
-        err = f"Zonă necunoscută: {zone}."
-    elif cam is not None and cam.kind != "phone":
-        err = f"Id-ul {cid} e deja folosit de altă cameră."
-    elif cam is None and len(live_cams()) >= MAX_CAMS:
-        err = LIMIT_MSG
-    if err:
-        await ws.send_json({"error": err})
-        await ws.close(code=4000, reason="refuzat")
-        return
+        return None, (4000, str(e))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", cid):
+        return None, (4000, "Id de cameră invalid.")
+    if zone not in ZONES:
+        return None, (4000, f"Zonă necunoscută: {zone}.")
+    dev = (dev or "")[:64]
+    cam = CAMERAS.get(cid)
+    if cam is not None and cam.kind != "phone":
+        return None, (4001, f"Id-ul {cid} e deja folosit de altă cameră.")
+    if cam is not None and dev and getattr(cam, "device", "") not in ("", dev):
+        return None, (4001, f"Id-ul {cid} e folosit de alt telefon.")
+    if cam is None and time.time() - REMOVED.get(cid, 0.0) < 30:
+        return None, (4000, "Camera a fost scoasă din centrul de comandă.")
+    if cam is None and len(live_cams()) >= MAX_CAMS and not drop_idle_phone():
+        return None, (4000, LIMIT_MSG)
     label = label.strip()[:40]
     if cam is None:
         cam = add_live_cam(cid, "push", zone, "phone", label or "Telefon", calib)
+        cam.device = dev
+        cam.joined = time.time()
         audit(f"Cameră adăugată: {cam.label} ({cid}) — {ZONES[zone]['name']}; suprafață {cam.view_area_m2:g} m²",
               "info", actor=cid, cat="camera", cam=cid)
     else:  # același telefon revine (rețea instabilă, pagină reîncărcată)
+        cam.joined = time.time()
+        if dev and not getattr(cam, "device", ""):
+            cam.device = dev
         apply_calib(cam, {"zone": zone, **({"label": label} if label else {}), **calib}, by_operator=False)
+    return cam, None
+
+
+def drop_idle_phone(idle_s=60.0):
+    """Toate locurile ocupate: telefonul tăcut de cel mai mult timp (peste idle_s) face loc celui nou.
+    Un telefon plecat din sală nu mai blochează camera altuia. -> a eliberat un loc?"""
+    now = time.time()
+    seen = lambda c: max(c.last_rx or 0.0, getattr(c, "joined", 0.0))  # ultimul semn de viață
+    idle = [c for c in live_cams() if c.kind == "phone" and not phone_connected(c.cam_id) and now - seen(c) > idle_s]
+    if not idle:
+        return False
+    old = min(idle, key=seen)
+    old.stop()
+    CAMERAS.pop(old.cam_id, None)
+    HTTP_PHONES.pop(old.cam_id, None)
+    audit(f"Cameră scoasă automat: {old.label} ({old.cam_id}), fără semnal de peste {int(idle_s)} s; "
+          f"locul ei l-a luat un telefon nou", "info", actor="sistem", cat="camera", cam=old.cam_id)
+    return True
+
+
+def calib_query(area, pos, heading, fov, dir):
+    return {k: v for k, v in (("area", area), ("pos", pos), ("heading", heading), ("fov", fov), ("dir", dir))
+            if v not in (None, "")}
+
+
+@app.post("/api/phone/{cid}/frame")
+async def phone_frame(cid: str, request: Request, zone: str = "main", label: str = "", dev: str = "",
+                      area: str | None = None, pos: str | None = None, heading: str | None = None,
+                      fov: str | None = None, dir: str | None = None):
+    """Același lucru ca /ws/cam, prin HTTP: un cadru JPEG pe cerere, răspunsul e starea camerei.
+    Pentru iPhone: Safari nu deschide wss către un certificat propriu, chiar dacă pagina a fost acceptată,
+    dar cererile obișnuite pe aceeași pagină merg. Refuz: 409 (id ocupat, alege altul) sau 410 (oprit)."""
+    now = time.time()
+    cam = CAMERAS.get(cid)
+    fresh = (cam is None or cam.kind != "phone" or now - HTTP_PHONES.get(cid, 0.0) > PHONE_LIVE_S
+             or (dev and getattr(cam, "device", "") not in ("", dev)))
+    if fresh:
+        cam, err = phone_join(cid, zone, label, calib_query(area, pos, heading, fov, dir), dev)
+        if err:
+            return JSONResponse({"error": err[1], "code": err[0]}, status_code=409 if err[0] == 4001 else 410)
+    body = await request.body()
+    if len(body) > MAX_FRAME_BYTES:
+        cam.bad_frames += 1
+    elif body:
+        cam.push(body)
+    first = now - HTTP_PHONES.get(cid, 0.0) > PHONE_LIVE_S
+    HTTP_PHONES[cid] = now
+    if first:
+        broadcast(state_msg())
+    return phone_stats(cam)
+
+
+@app.websocket("/ws/cam/{cid}")
+async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = "", area: str | None = None,
+                 pos: str | None = None, heading: str | None = None, fov: str | None = None,
+                 dir: str | None = None, dev: str = ""):
+    """Camera telefonului: primește cadre JPEG (binar) și răspunde o dată pe secundă cu ce vede serverul.
+    Calibrare opțională din URL: area (m², implicit 60), pos=x,y, heading, fov, dir (sens contra-flux).
+    La reconectare nu suprascrie ce a schimbat operatorul între timp.
+    Refuzurile vin ca {"error": ...} urmat de închidere: 4000 = nu are rost reconectarea,
+    4001 = id ocupat de alt telefon, telefonul își alege alt id și reîncearcă."""
+    await ws.accept()
+    cam, err = phone_join(cid, zone, label, calib_query(area, pos, heading, fov, dir), dev)
+    if err:
+        await ws.send_json({"error": err[1], "code": err[0]})
+        await ws.close(code=err[0], reason="id ocupat" if err[0] == 4001 else "refuzat")
+        return
     old = PHONES.get(cid)
     PHONES[cid] = ws
     if old is not None:  # o conexiune mai veche cu același id (alt tab): o închidem
@@ -1453,11 +1582,7 @@ async def ws_cam(ws: WebSocket, cid: str, zone: str = "main", label: str = "", a
         try:
             while True:
                 await asyncio.sleep(1.0)
-                await ws.send_json({"persons": int(cam.persons), "count": int(cam.crowd_count),
-                                    "fps": round(float(cam.fps), 1), "view_fps": round(float(cam.view_fps), 1),
-                                    "status": cam.status, "density": round(float(cam_density(cam)), 2),
-                                    "area": float(cam.view_area_m2), "warming": time.time() < cam.warm_until,
-                                    "bad_frames": int(cam.bad_frames)})
+                await ws.send_json(phone_stats(cam))
         except Exception:  # conexiunea s-a închis
             pass
 

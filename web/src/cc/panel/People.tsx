@@ -14,13 +14,18 @@ const CRIT_DENS = 4
 let hist: [number, number][] = []
 const subs = new Set<() => void>()
 
-function peopleNow() {
-  const s = useStore.getState()
+/**
+ * Oamenii văzuți acum. În Live, pe zone, de la server: două telefoane care văd același loc nu numără
+ * aceiași oameni de două ori. În Demo fiecare cameră are zona ei, deci se adună camerele.
+ */
+function totalPeople(s: ReturnType<typeof useStore.getState>) {
+  if (s.mode === "live") return Object.values(s.risk?.zones ?? {}).reduce((n, z) => n + (z.covered && z.people ? z.people : 0), 0)
   return s.camIds.reduce((n, id) => {
     const c = s.cams[id]
     return c && c.status === "live" ? n + (c.count || c.persons || 0) : n
   }, 0)
 }
+const peopleNow = () => totalPeople(useStore.getState())
 
 // o probă la 2 s, cât timp e deschisă pagina
 const timer = setInterval(() => {
@@ -57,7 +62,7 @@ export function PeopleCard({ className }: { className?: string }) {
   const h = useHist()
 
   const live = camIds.map((id) => cams[id]).filter((c) => c?.status === "live")
-  const people = live.reduce((n, c) => n + (c.count || c.persons || 0), 0)
+  const people = useStore(totalPeople)
   const shown = useSteady(people)
 
   // zonele peste prag: din cameră, din acoperire (Live) sau din model (Demo)

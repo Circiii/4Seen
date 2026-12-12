@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from "react"
 import { DeviceRotateIcon } from "@phosphor-icons/react"
 import { Wordmark } from "@/components/wordmark"
 
-/** Telefonul ca și cameră: trimite cadre JPEG pe WebSocket la laptop, prin Wi-Fi, ~15 pe secundă. */
+/** Telefonul ca și cameră: trimite cadre JPEG la laptop, prin Wi-Fi, ~15 pe secundă (WebSocket sau, pe iPhone, HTTPS). */
 
 const FPS = 15
 const WIDTH = 720 // detectorul lucrează oricum la 640 px; cadre mai mici = mai puține întârzieri pe Wi-Fi
 const MAX_BUFFER = 200_000 // dacă rețeaua nu ține pasul, sărim cadre în loc să adunăm întârziere
+const CONSTRAINTS: MediaStreamConstraints = {
+  video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } },
+  audio: false,
+}
 
 type Phase = "start" | "live" | "error"
 /** cum stă telefonul fizic, după senzorul de orientare: vertical, rotit spre stânga (ccw) sau spre dreapta (cw) */
@@ -35,14 +39,23 @@ interface Stats {
   status: string
 }
 
-function camId() {
-  const k = "4seen-cam-id"
-  let id = localStorage.getItem(k)
-  if (!id) {
-    id = `tel${Math.floor(10 + Math.random() * 90)}`
-    localStorage.setItem(k, id)
-  }
+/** id scurt, ușor de citit pe hartă („TEL65”); dacă îl are deja alt telefon, serverul cere altul */
+function newCamId() {
+  const id = `tel${Math.floor(10 + Math.random() * 90)}`
+  localStorage.setItem("4seen-cam-id", id)
   return id
+}
+const camId = () => localStorage.getItem("4seen-cam-id") || newCamId()
+
+/** cheia telefonului: așa știe serverul că un id e al lui și nu al altui telefon */
+function devKey() {
+  const k = "4seen-dev"
+  let v = localStorage.getItem(k)
+  if (!v) {
+    v = Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(36).padStart(2, "0")).join("")
+    localStorage.setItem(k, v)
+  }
+  return v
 }
 
 export function CameraApp() {
@@ -65,7 +78,10 @@ export function CameraApp() {
   const forceRef = useRef(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const stopRef = useRef<() => void>(() => {})
-  const [id] = useState(camId)
+  const [id, setId] = useState(camId)
+  const idRef = useRef(id)
+  const [dev] = useState(devKey)
+  const [transport, setTransport] = useState<"ws" | "http">("ws")
 
   useEffect(() => {
     fetch("/api/init")
@@ -104,10 +120,7 @@ export function CameraApp() {
     }
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } },
-        audio: false,
-      })
+      stream = await navigator.mediaDevices.getUserMedia(CONSTRAINTS)
     } catch {
       setError("Telefonul nu a dat acces la cameră. Permiteți camera pentru această pagină și încercați din nou.")
       setPhase("error")
@@ -129,26 +142,58 @@ export function CameraApp() {
 
     let alive = true
     let ws: WebSocket | null = null
+    // „ws” întâi; dacă nu se deschide de două ori la rând (iPhone: Safari nu acceptă wss către certificatul
+    // propriu al laptopului, chiar dacă pagina a fost acceptată), trimitem cadrele prin cereri HTTPS obișnuite
+    let mode: "ws" | "http" = "ws"
+    let wsFails = 0
     let busy = false
     let frames = 0
     let refused = ""
     let lock: { release: () => Promise<void> } | null = null
     const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }
-    nav.wakeLock
-      ?.request("screen")
-      .then((l) => (lock = l))
-      .catch(() => {})
+    const keepAwake = () =>
+      nav.wakeLock
+        ?.request("screen")
+        .then((l) => (lock = l))
+        .catch(() => {})
+    keepAwake()
 
     const vertical = matchMedia("(orientation: portrait)")
     const canvas = document.createElement("canvas")
     const ctx = canvas.getContext("2d")!
+    const query = () =>
+      `zone=${encodeURIComponent(zone)}&label=Telefon&dev=${dev}${area ? `&area=${encodeURIComponent(area)}` : ""}`
+
+    const fail = (msg: string) => {
+      stopRef.current()
+      stopRef.current = () => {}
+      setError(msg)
+      setPhase("error")
+    }
+    // id ocupat de alt telefon: ne alegem altul și continuăm
+    const renew = () => {
+      idRef.current = newCamId()
+      setId(idRef.current)
+    }
 
     const open = () => {
+      if (!alive || mode !== "ws") return
       const proto = location.protocol === "https:" ? "wss" : "ws"
-      ws = new WebSocket(`${proto}://${location.host}/ws/cam/${id}?zone=${encodeURIComponent(zone)}&label=Telefon${area ? `&area=${encodeURIComponent(area)}` : ""}`)
-      ws.binaryType = "arraybuffer"
-      ws.onopen = () => setConnected(true)
-      ws.onmessage = (m) => {
+      let opened = false
+      const sock = new WebSocket(`${proto}://${location.host}/ws/cam/${idRef.current}?${query()}`)
+      ws = sock
+      sock.binaryType = "arraybuffer"
+      const guard = setTimeout(() => {
+        if (!opened) sock.close()
+      }, 5000)
+      sock.onopen = () => {
+        opened = true
+        wsFails = 0
+        clearTimeout(guard)
+        setConnected(true)
+        setTransport("ws")
+      }
+      sock.onmessage = (m) => {
         if (typeof m.data === "string") {
           try {
             const j = JSON.parse(m.data)
@@ -159,13 +204,19 @@ export function CameraApp() {
           }
         }
       }
-      ws.onclose = (e) => {
+      sock.onclose = (e) => {
+        clearTimeout(guard)
+        if (ws === sock) ws = null
         setConnected(false)
+        if (!alive) return
+        if (e.code === 4001) {
+          renew()
+          setTimeout(open, 200)
+          return
+        }
         // 4000 = serverul nu mai vrea această cameră (refuzată, ștearsă sau deschisă pe alt telefon)
         if (e.code === 4000) {
-          stopRef.current()
-          stopRef.current = () => {}
-          setError(
+          fail(
             refused ||
               (e.reason === "camera ștearsă"
                 ? "Camera a fost scoasă din centrul de comandă."
@@ -173,16 +224,45 @@ export function CameraApp() {
                   ? "Camera s-a deschis pe alt telefon sau în alt tab."
                   : "Centrul de comandă a refuzat camera.")
           )
-          setPhase("error")
           return
         }
-        if (alive) setTimeout(open, 1000)
+        if (!opened && ++wsFails >= 2) {
+          mode = "http"
+          setTransport("http")
+          return
+        }
+        setTimeout(open, 1000)
       }
     }
     open()
 
+    // HTTP: o singură cerere pe drum; dacă rețeaua e lentă, se trimit pur și simplu mai puține cadre
+    const post = (b: Blob) =>
+      // o cerere blocată de Wi-Fi nu ține pe loc toate cadrele următoare: renunțăm după 5 s
+      fetch(`/api/phone/${idRef.current}/frame?${query()}`, {
+        method: "POST",
+        body: b,
+        headers: { "Content-Type": "image/jpeg" },
+        signal: AbortSignal.timeout?.(5000),
+      })
+        .then(async (r) => {
+          const j = await r.json().catch(() => ({}))
+          if (r.ok) {
+            frames++
+            setConnected(true)
+            setStats(j)
+          } else if (r.status === 409) renew()
+          else if (r.status === 410) fail(j.error || "Centrul de comandă a refuzat camera.")
+          else setConnected(false)
+        })
+        .catch(() => setConnected(false))
+        .finally(() => {
+          busy = false
+        })
+
     const tick = setInterval(() => {
-      if (!ws || ws.readyState !== WebSocket.OPEN || busy || ws.bufferedAmount > MAX_BUFFER) return
+      if (busy) return
+      if (mode === "ws" && (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > MAX_BUFFER)) return
       // senzorul are întâietate; fără el ne luăm după orientarea paginii
       const t = tiltRef.current
       const upright = t === "unknown" ? !vertical.matches : t !== "portrait"
@@ -209,8 +289,16 @@ export function CameraApp() {
       busy = true
       canvas.toBlob(
         (b) => {
+          if (!b || !alive) {
+            busy = false
+            return
+          }
+          if (mode === "http") {
+            post(b)
+            return
+          }
           busy = false
-          if (b && ws && ws.readyState === WebSocket.OPEN) {
+          if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(b)
             frames++
           }
@@ -224,10 +312,27 @@ export function CameraApp() {
       frames = 0
     }, 1000)
 
+    // înapoi în pagină (ecran stins, alt app): ecranul se ține din nou aprins, iar camera oprită de sistem repornește
+    const onVisible = async () => {
+      if (document.visibilityState !== "visible" || !alive) return
+      keepAwake()
+      const track = stream.getVideoTracks()[0]
+      if (track && track.readyState === "live") return
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(CONSTRAINTS)
+        video.srcObject = stream
+        await video.play().catch(() => {})
+      } catch {
+        // camera nu mai e disponibilă: rămâne ultima stare, utilizatorul poate apăsa „Oprește” și porni din nou
+      }
+    }
+    document.addEventListener("visibilitychange", onVisible)
+
     stopRef.current = () => {
       alive = false
       clearInterval(tick)
       clearInterval(rate)
+      document.removeEventListener("visibilitychange", onVisible)
       ws?.close()
       stream.getTracks().forEach((t) => t.stop())
       lock?.release().catch(() => {})
@@ -299,6 +404,7 @@ export function CameraApp() {
             <span className="font-semibold">{connected ? "Live" : "Se conectează…"}</span>
             <span className="text-ink-2">
               {id.toUpperCase()} · {zoneName}
+              {transport === "http" ? " · HTTPS" : ""}
             </span>
           </div>
           <div className="absolute bottom-[max(10px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] flex items-end gap-3 rounded-[8px] bg-black/70 px-3 py-2">

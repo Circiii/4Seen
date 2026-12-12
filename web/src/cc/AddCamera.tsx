@@ -29,12 +29,13 @@ export function AddCamera() {
   const httpsPort = useStore((s) => s.httpsPort)
   const port = useStore((s) => s.port)
   const n = useStore((s) => s.camIds.length)
+  const max = useStore((s) => s.maxCams)
   const [src, setSrc] = useState<Src>("phone")
   const [zone, setZone] = useState("main")
   const [url, setUrl] = useState("")
   const [busy, setBusy] = useState(false)
   const [area, setArea] = useState<Area>("60")
-  const full = n >= 4
+  const full = n >= max
   const phoneUrl = httpsPort ? `https://${lan}:${httpsPort}/camera?zone=${zone}&area=${area}` : `http://${lan}:${port}/camera?zone=${zone}&area=${area}`
 
   async function add(s: string) {
@@ -63,13 +64,15 @@ export function AddCamera() {
       <PopoverTrigger asChild>
         <TitlePill icon={<PlusIcon className="size-4" />}>
           Adaugă cameră
-          <span className="text-ink-3 tnum">{n}/4</span>
+          <span className="text-ink-3 tnum">
+            {n}/{max}
+          </span>
         </TitlePill>
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={8} className={cn(MENU, "w-[360px] gap-0 p-0")}>
         <div className="px-5 pt-4 pb-3">
           <div className="text-[15px] text-ink">Cameră nouă</div>
-          <div className="mt-0.5 text-[12.5px] text-ink-3">Apare pe hartă în zona aleasă. Maximum 4 camere</div>
+          <div className="mt-0.5 text-[12.5px] text-ink-3">Apare pe hartă în zona aleasă. Maximum {max} camere; mai multe telefoane în aceeași zonă acoperă o sală întreagă</div>
         </div>
         <div className="grid gap-4 px-5 pb-5">
           <div className="grid gap-1.5">
@@ -123,7 +126,7 @@ export function AddCamera() {
 
           {full ? (
             <p className="rounded-[14px] border border-warn/30 bg-warn/10 px-3.5 py-2.5 text-[12.5px] text-warn">
-              Sunt deja 4 camere. Scoateți una din fereastra camerei ca să adăugați alta
+              Sunt deja {max} camere. Scoateți una din fereastra camerei ca să adăugați alta
             </p>
           ) : src === "phone" ? (
             <div className="glass-inset grid grid-cols-[auto_1fr] items-start gap-3 p-3">

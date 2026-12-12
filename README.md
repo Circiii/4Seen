@@ -116,13 +116,23 @@ Surse:
 - **Telefonul ca cameră** (întârziere mică, doar Wi-Fi local): „Adaugă cameră” → „Telefon” → scanați codul QR. Pagina e pe HTTPS (portul serverului + 1, certificat generat local în `.certs/`), pentru că browserul dă acces la cameră doar pe HTTPS. La primul acces telefonul arată un avertisment de certificat: „Continuă”. Apoi „Pornește camera”.
 - **Camera laptopului**: „Adaugă cameră” → „Laptop” (sau iPhone conectat ca webcam).
 - **Link**: live de pe YouTube, cameră IP `rtsp://…` sau o aplicație de cameră IP pe telefon.
-- Maximum 4 camere pe hartă. Apăsați pe o cameră ca să o deschideți pe tot ecranul, cu datele ei; de acolo o și scoateți.
+- Maximum 6 camere live pe hartă. Apăsați pe o cameră ca să o deschideți pe tot ecranul, cu datele ei; de acolo o și scoateți.
+
+Mai multe telefoane într-o sală:
+
+- Fiecare telefon scanează același cod QR și primește un id scurt (`TEL65`). Dacă două telefoane nimeresc același id, al doilea își alege singur altul: telefonul trimite și o cheie aleatoare a lui (`dev`), așa că nu se mai dau afară unul pe altul.
+- Telefoanele din aceeași zonă, neașezate pe hartă, se împart pe o elipsă în interiorul zonei, fiecare privind spre centru. Cu `PATCH /api/cams/{id}` (`pos`, `heading`) le puneți exact unde stau.
+- Oamenii din zonă nu se numără de două ori: pentru fiecare cameră se eșantionează cadrul pe hartă și se vede câte conuri acoperă fiecare punct. Un om văzut de 2 camere contează o dată. Conuri separate: se adună; același loc văzut de toate: cât vede una. Densitatea zonei rămâne maximul dintre camere.
+- iPhone: Safari nu deschide WebSocket securizat către certificatul local, chiar dacă pagina a fost acceptată. După două încercări eșuate, pagina trimite cadrele prin cereri HTTPS obișnuite (`POST /api/phone/{id}/frame`), care merg; în colț apare „HTTPS”. Pe Android rămâne WebSocket.
+- Ecranul rămâne aprins (Wake Lock), iar dacă telefonul a oprit camera (ecran stins, alt app), ea repornește când reveniți în pagină.
+- Toate locurile ocupate: un telefon nou ia locul celui care tace de cel mai mult timp (peste 1 minut), cu intrare în jurnal.
+- Toate camerele împart un singur GPU. Pe laptopul nostru (Apple M, YOLO11m-pose), 4 telefoane deodată merg la ~2–3 cadre analizate pe secundă fiecare: destul pentru densitate și mulțime; căderea se vede mai sigur cu mai puține camere.
 
 Calibrare (opțional, `POST /api/cams` la adăugare sau `PATCH /api/cams/{id}` oricând):
 
 - `view_area_m2`: câți metri pătrați de teren cuprinde cadrul. Din el se calculează densitatea. Implicit 60 m² (telefon ținut spre mulțime); 25 m² aproape, 150 m² de sus.
 - `pos: [x, y]` (metri pe hartă), `heading` (grade, 0 = est, în sensul acelor de ceasornic), `fov` (grade, implicit 65). Cu poziția setată, locul incidentului pe hartă se calculează din punctul din cadru. Fără ea, camera stă pe stâlpul zonei și incidentul apare în zona ei.
-- Telefonul trimite aceleași valori în URL (`/ws/cam/{id}?zone=…&area=60`). La reconectare nu suprascrie ce a schimbat operatorul.
+- Telefonul trimite aceleași valori în URL (`/ws/cam/{id}?zone=…&area=60&dev=…`, sau la `POST /api/phone/{id}/frame`). La reconectare nu suprascrie ce a schimbat operatorul.
 - Contra-fluxul e oprit implicit pe camerele live: pe imagini reale, cu oameni în ambele sensuri, dă multe alarme false. Se pornește cu `direction`.
 
 Calitatea alertelor pe imagini reale:

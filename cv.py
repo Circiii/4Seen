@@ -202,11 +202,13 @@ class Camera(threading.Thread):
     # ---------- logica de detecție ----------
     def _process(self, frame, res, now):
         H, W = frame.shape[:2]
+        self.frame_wh = (W, H)
         boxes = res.boxes
         ids = boxes.id.int().cpu().tolist() if boxes.id is not None else []
         xyxy = boxes.xyxy.cpu().numpy() if len(boxes) else np.zeros((0, 4))
         kps = res.keypoints.data.cpu().numpy() if res.keypoints is not None and len(boxes) else np.zeros((0, 17, 3))
         self.persons = len(xyxy)
+        self.last_xyxy = [tuple(map(float, b)) for b in xyxy]
         self.density = self.persons / max(self.view_area_m2, 1)
         seen = set()
         for i, tid in enumerate(ids):
@@ -300,15 +302,15 @@ class Camera(threading.Thread):
         vx, vy = (old[-1][1] - old[0][1]) / dt, (old[-1][2] - old[0][2]) / dt
         sp = math.hypot(vx, vy) / tr.h_ref  # înălțimi de corp / s
         cos = (vx * d[0] + vy * d[1]) / (math.hypot(vx, vy) + 1e-6)
-        if sp > 0.4 and cos < -0.6:
+        if sp > 0.5 and cos < -0.6:
             tr.cf_score += 1 / max(self.fps, 5)
         else:
             tr.cf_score = max(0.0, tr.cf_score - 0.5 / max(self.fps, 5))
-        if tr.cf_score > 0.25 and tr.state == "ok":
+        if tr.cf_score > 0.6 and tr.state == "ok":
             tr.state, tr.label = "CONTRA-FLUX", "contrasens"
         if tr.cf_score <= 0.05 and tr.state == "CONTRA-FLUX":
             tr.state, tr.label = "ok", ""
-        if tr.cf_score > 1.2 and now - tr.cf_alert_t > 20:
+        if tr.cf_score > 1.8 and now - tr.cf_alert_t > 20:
             tr.cf_alert_t = now
             cx, cy = old[-1][1], old[-1][2]
             self._emit("CONTRA-FLUX", "start", cx / W, cy / H, "persoană în contrasens față de fluxul mulțimii",
@@ -403,12 +405,25 @@ class Camera(threading.Thread):
                 p = violence.fight_prob(frames)
                 self.vp = 0.5 * self.vp + 0.5 * p
                 self.vp_hits = self.vp_hits + 1 if p > 0.8 else 0
-                pair_close = any(v > 0.15 for v in self.fight_pairs.values())
-                if self.vp_hits >= 2 and pair_close and time.time() - self.vp_alert_t > 20:
+                # doi oameni foarte apropiați (centrele la < 1,2 înălțimi de corp) și puțini în cadru:
+                # într-un public dens modelul vede „bătaie” și la dans, deci acolo nu alertăm
+                bx, close = getattr(self, "last_xyxy", []), None
+                for a in range(len(bx)):
+                    for b in range(a + 1, len(bx)):
+                        (x1, y1, x2, y2), (u1, v1, u2, v2) = bx[a], bx[b]
+                        h = ((y2 - y1) + (v2 - v1)) / 2
+                        d = math.hypot((x1 + x2 - u1 - u2) / 2, (y1 + y2 - v1 - v2) / 2)
+                        if h > 0 and d < 1.2 * h and (close is None or d / h < close[0]):
+                            close = (d / h, (x1 + x2 + u1 + u2) / 4, (y1 + y2 + v1 + v2) / 4)
+                few = self.persons <= 6
+                # și o lovitură văzută pe schelet: fără ea, săriturile din fața scenei arată ca o bătaie
+                strike = any(v > 0.15 for v in self.fight_pairs.values())
+                if self.vp_hits >= 2 and close and few and strike and time.time() - self.vp_alert_t > 20:
                     self.vp_alert_t = time.time()
-                    mx, my = getattr(self, "pair_xy", (0.5, 0.5))
+                    W, H = self.frame_wh if hasattr(self, "frame_wh") else (1, 1)
+                    mx, my = close[1] / max(W, 1), close[2] / max(H, 1)
                     self._emit("CONFLICT", "start", mx, my,
-                               f"model video RWF-2000: P(bătaie)={p:.2f} + contact fizic între 2 persoane", [], round(p, 2))
+                               f"model video RWF-2000: P(bătaie)={p:.2f}, două persoane în contact", [], round(p, 2))
             except Exception as e:
                 print("violence error", e)
             finally:

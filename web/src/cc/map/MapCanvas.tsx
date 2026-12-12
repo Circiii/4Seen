@@ -1,22 +1,20 @@
-// Harta centrului de comandă: satelit real al Costineștiului, întunecat pentru noapte, cu zonele, mulțimea,
-// camerele, echipele, rutele și incidentele deasupra. Umple tot containerul părinte.
+// Harta centrului de comandă: satelitul real de la Nibiru (Costinești), întunecat pentru noapte, cu zonele, mulțimea,
+// camerele, echipele, rutele și incidentele deasupra. Umple tot ecranul; camera se centrează în zona liberă dintre
+// coloane (MAP_PADDING), iar controalele ei stau în CenterDock.
 import "maplibre-gl/dist/maplibre-gl.css"
 // MapLibre 6 e doar ESM: workerul se împachetează separat și îi dăm adresa (altfel nu se încarcă în Vite)
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"
 import "./map.css"
 import { useCallback, useEffect, useMemo, useRef } from "react"
-import { Map, ScaleControl, type ErrorEvent, type MapRef, type MapSourceDataEvent } from "react-map-gl/maplibre"
-import { AnimatePresence, motion } from "motion/react"
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react"
-import { Button } from "@/components/ui/button"
+import { Map, type ErrorEvent, type MapLayerMouseEvent, type MapRef, type MapSourceDataEvent } from "react-map-gl/maplibre"
+import { MAP_PADDING } from "@/cc/layout"
 import { useStore } from "@/lib/store"
-import { addMin } from "@/lib/format"
 import { MAX_BOUNDS, toLngLat, VENUE, venueCamera } from "./geo"
 import { ConeLayer, CrowdLayer, RouteLayers, SiteLayers, ZoneLayers } from "./layers"
 import { CamMarkers, IncidentMarkers, SiteLabels, TeamMarkers } from "./markers"
-import { MapControls } from "./MapControls"
+import { MapPopup } from "./MapPopup"
 import { useMapUi } from "./mapStore"
-import { isFuture, newestOpenId } from "./model"
+import { newestOpenId } from "./model"
 import { baseStyle } from "./style"
 
 export function MapCanvas() {
@@ -26,8 +24,8 @@ export function MapCanvas() {
   const ready = useStore((s) => !!s.graph)
   const style = useMemo(() => baseStyle(), [])
   const initial = useMemo(() => {
-    const c = venueCamera(1040, 840)
-    return { longitude: c.center[0], latitude: c.center[1], zoom: c.zoom, bearing: c.bearing, pitch: 0 }
+    const c = venueCamera(window.innerWidth || 1440, window.innerHeight || 900)
+    return { longitude: c.center[0], latitude: c.center[1], zoom: c.zoom, bearing: c.bearing, pitch: 0, padding: c.padding }
   }, [])
 
   const fit = useCallback((animate: boolean) => {
@@ -39,6 +37,14 @@ export function MapCanvas() {
     else map.jumpTo(cam)
   }, [])
 
+  const flyTo = useCallback((x: number, y: number) => {
+    const map = ref.current?.getMap()
+    if (!map) return
+    const el = map.getContainer()
+    const base = venueCamera(el.clientWidth, el.clientHeight).zoom
+    map.flyTo({ center: toLngLat(x, y), zoom: Math.min(18, Math.max(map.getZoom(), base + 0.8)), bearing: VENUE.bearing, padding: MAP_PADDING, duration: 1400, curve: 1.3 })
+  }, [])
+
   const onLoad = useCallback(() => {
     const map = ref.current?.getMap()
     if (!map) return
@@ -46,7 +52,15 @@ export function MapCanvas() {
     map.touchZoomRotate.disableRotation()
     map.keyboard.disableRotation()
     fit(false)
-  }, [fit])
+    useMapUi.getState().setCtl({
+      zoomIn: () => map.zoomIn({ duration: 200 }),
+      zoomOut: () => map.zoomOut({ duration: 200 }),
+      recenter: () => fit(true),
+      flyTo,
+    })
+  }, [fit, flyTo])
+
+  useEffect(() => () => useMapUi.getState().setCtl(null), [])
 
   // imaginile satelitare: dacă nu vine nicio dală, spunem în legendă că harta e fără fundal real
   const onSourceData = useCallback((e: MapSourceDataEvent) => {
@@ -61,7 +75,16 @@ export function MapCanvas() {
     console.warn("hartă:", e.error?.message)
   }, [])
 
-  // incident nou → harta zboară la el (ca în CommandCentral), dacă operatorul nu trage chiar acum de hartă
+  // clic pe hartă (nu pe un marker): închidem fereastra de sticlă
+  const onClick = useCallback((e: MapLayerMouseEvent) => {
+    const el = e.originalEvent?.target as HTMLElement | null
+    if (el && el.tagName !== "CANVAS") return
+    const m = useMapUi.getState()
+    if (m.pick) m.setPick(null)
+    else m.setQuiet(true)
+  }, [])
+
+  // incident nou → harta zboară la el, dacă operatorul nu trage chiar acum de hartă; fereastra arată echipa trimisă
   const newest = useStore((s) => newestOpenId(s.incidents))
   const lastTs = useRef<number | null>(null)
   useEffect(() => {
@@ -72,12 +95,9 @@ export function MapCanvas() {
     }
     if (!inc || inc.ts <= lastTs.current) return
     lastTs.current = inc.ts
-    const map = ref.current?.getMap()
-    if (!map || dragging.current) return
-    const el = map.getContainer()
-    const base = venueCamera(el.clientWidth, el.clientHeight).zoom
-    map.flyTo({ center: toLngLat(inc.x, inc.y), zoom: Math.min(18, Math.max(map.getZoom(), base + 0.8)), bearing: VENUE.bearing, duration: 1400, curve: 1.3 })
-  }, [newest])
+    useMapUi.getState().setPick(null)
+    if (!dragging.current) flyTo(inc.x, inc.y)
+  }, [newest, flyTo])
 
   return (
     <div className="fs-map relative size-full overflow-hidden bg-bp-bg font-sans">
@@ -95,8 +115,10 @@ export function MapCanvas() {
         pitchWithRotate={false}
         touchPitch={false}
         renderWorldCopies={false}
-        attributionControl={{ compact: true }}
+        // atribuirea imaginilor (Esri, Maxar) e scrisă sub hartă, în CenterDock
+        attributionControl={false}
         onLoad={onLoad}
+        onClick={onClick}
         onDragStart={() => (dragging.current = true)}
         onDragEnd={() => (dragging.current = false)}
         onSourceData={onSourceData}
@@ -113,49 +135,10 @@ export function MapCanvas() {
             <CamMarkers />
             <TeamMarkers />
             <IncidentMarkers />
+            <MapPopup />
           </>
         )}
-        <ScaleControl position="bottom-right" unit="metric" maxWidth={96} />
       </Map>
-
-      <ForecastBanner />
-      <MapControls
-        onZoomIn={() => ref.current?.getMap().zoomIn({ duration: 200 })}
-        onZoomOut={() => ref.current?.getMap().zoomOut({ duration: 200 })}
-        onRecenter={() => fit(true)}
-      />
     </div>
-  )
-}
-
-/** în prognoză harta arată alt moment decât acum: spunem clar care și cum revii */
-function ForecastBanner() {
-  const future = useStore((s) => isFuture(s.view, s.fcStep, s.risk))
-  const clock = useStore((s) => s.clock)
-  const mins = useStore((s) => s.risk?.steps?.[s.fcStep] ?? s.fcStep * 5)
-  const setView = useStore((s) => s.setView)
-  return (
-    <AnimatePresence>
-      {future && (
-        <motion.div
-          key="fc"
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-next/50 bg-s1 py-1 pr-1 pl-3 text-[13px]"
-        >
-          <span className="size-2 rounded-[2px] bg-next" aria-hidden />
-          <span className="whitespace-nowrap">
-            Prognoză pentru <b className="font-semibold tnum">{addMin(clock, mins)}</b>
-            <span className="text-ink-3"> · peste {mins} min</span>
-          </span>
-          <Button size="sm" variant="ghost" className="h-7 rounded-md" onClick={() => setView("now")}>
-            <ArrowCounterClockwiseIcon weight="bold" />
-            Acum
-          </Button>
-        </motion.div>
-      )}
-    </AnimatePresence>
   )
 }

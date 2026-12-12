@@ -1,21 +1,26 @@
 import { useState } from "react"
 import { DeviceMobileCameraIcon, LaptopIcon, LinkSimpleIcon, PlusIcon, SpinnerGapIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
+import AnimatedTabs from "@/components/ui/animated-tabs"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Segmented } from "@/components/segmented"
 import { post, useStore } from "@/lib/store"
+import { cn } from "@/lib/utils"
+import { MENU, TitlePill } from "./shell/tools"
 
 type Src = "phone" | "webcam" | "link"
+type Area = "25" | "60" | "150"
 
 /** cât teren cuprinde cadrul: din asta se calculează densitatea (oameni pe m²) */
-const AREAS = [
+const AREAS: { value: Area; label: string; hint: string }[] = [
   { value: "25", label: "Aproape", hint: "~25 m², câteva rânduri de oameni" },
   { value: "60", label: "Mediu", hint: "~60 m², o porțiune de mulțime" },
   { value: "150", label: "Departe", hint: "~150 m², o zonă întreagă, de sus" },
-] as const
+]
+
+const BTN =
+  "flex h-10 items-center justify-center gap-2 rounded-full bg-primary px-4 text-[13.5px] font-medium text-primary-foreground transition-[filter,opacity] duration-150 hover:brightness-110 disabled:pointer-events-none disabled:opacity-50"
 
 /** adaugă o sursă live: telefonul (cod QR), camera laptopului sau un link de stream */
 export function AddCamera() {
@@ -28,7 +33,7 @@ export function AddCamera() {
   const [zone, setZone] = useState("main")
   const [url, setUrl] = useState("")
   const [busy, setBusy] = useState(false)
-  const [area, setArea] = useState<string>("60")
+  const [area, setArea] = useState<Area>("60")
   const full = n >= 4
   const phoneUrl = httpsPort ? `https://${lan}:${httpsPort}/camera?zone=${zone}&area=${area}` : `http://${lan}:${port}/camera?zone=${zone}&area=${area}`
 
@@ -37,13 +42,13 @@ export function AddCamera() {
     try {
       const r = await post("/api/cams", { src: s, zone, view_area_m2: Number(area) })
       const j = await r.json().catch(() => ({}))
-      if (!r.ok || !j.ok) toast.error(j.error || "Camera nu a pornit.")
+      if (!r.ok || !j.ok) toast.error(j.error || "Camera nu a pornit")
       else {
-        toast(`Cameră adăugată: ${zones[zone]?.name}.`)
+        toast(`Cameră adăugată: ${zones[zone]?.name}`)
         setUrl("")
       }
     } catch {
-      toast.error("Serverul nu răspunde.")
+      toast.error("Serverul nu răspunde")
     } finally {
       setBusy(false)
     }
@@ -56,26 +61,26 @@ export function AddCamera() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button className="h-8 gap-2 rounded-[8px] bg-go px-3 text-[12.5px] font-semibold text-[#04140a] hover:bg-go-hi">
-          <PlusIcon weight="bold" className="size-4" />
+        <TitlePill icon={<PlusIcon className="size-4" />}>
           Adaugă cameră
-        </Button>
+          <span className="text-ink-3 tnum">{n}/4</span>
+        </TitlePill>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[340px] p-0">
-        <div className="border-b border-edge px-4 py-3">
-          <div className="text-[13px] font-semibold">Cameră nouă</div>
-          <div className="mt-0.5 text-[12px] text-ink-3">Apare pe hartă în zona aleasă. Maximum 4 camere.</div>
+      <PopoverContent align="start" sideOffset={8} className={cn(MENU, "w-[360px] gap-0 p-0")}>
+        <div className="px-5 pt-4 pb-3">
+          <div className="text-[15px] text-ink">Cameră nouă</div>
+          <div className="mt-0.5 text-[12.5px] text-ink-3">Apare pe hartă în zona aleasă. Maximum 4 camere</div>
         </div>
-        <div className="grid gap-4 p-4">
+        <div className="grid gap-4 px-5 pb-5">
           <div className="grid gap-1.5">
-            <Label className="text-[12px] text-ink-2">Ce filmează</Label>
+            <Label className="text-[12px] font-normal text-ink-3">Ce filmează</Label>
             <Select value={zone} onValueChange={setZone}>
-              <SelectTrigger className="h-9 w-full rounded-[8px]">
+              <SelectTrigger className="glass-pill h-10 w-full px-4 text-[13.5px]">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={cn(MENU, "rounded-[16px]")}>
                 {zoneList.map(([id, z]) => (
-                  <SelectItem key={id} value={id}>
+                  <SelectItem key={id} value={id} className="rounded-[10px] text-[13px]">
                     {z.name}
                   </SelectItem>
                 ))}
@@ -84,52 +89,66 @@ export function AddCamera() {
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-[12px] text-ink-2">Cât cuprinde cadrul</Label>
-            <Segmented label="Cât cuprinde cadrul" value={area} onChange={setArea} options={AREAS.map((a) => ({ value: a.value, label: a.label }))} className="w-full [&>button]:flex-1 [&>button]:justify-center" />
-            <div className="text-[11.5px] text-ink-3">{AREAS.find((a) => a.value === area)?.hint}. Din asta se calculează densitatea.</div>
+            <Label className="text-[12px] font-normal text-ink-3">Cât cuprinde cadrul</Label>
+            <AnimatedTabs<Area>
+              aria-label="Cât cuprinde cadrul"
+              variant="segment"
+              activeTab={area}
+              onChange={setArea}
+              layoutId="add-cam-area"
+              className="w-full"
+              tabClassName="h-8 px-2 text-[13px] font-normal"
+              tabs={AREAS.map((a) => ({ id: a.value, label: a.label }))}
+            />
+            <div className="text-[12px] text-ink-3">{AREAS.find((a) => a.value === area)?.hint}. Din asta se calculează densitatea</div>
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-[12px] text-ink-2">Sursa</Label>
-            <Segmented<Src>
-              label="Sursa"
-              value={src}
+            <Label className="text-[12px] font-normal text-ink-3">Sursa</Label>
+            <AnimatedTabs<Src>
+              aria-label="Sursa"
+              variant="segment"
+              activeTab={src}
               onChange={setSrc}
-              className="w-full [&>button]:flex-1 [&>button]:justify-center"
-              options={[
-                { value: "phone", label: <><DeviceMobileCameraIcon weight="bold" className="size-4" />Telefon</> },
-                { value: "webcam", label: <><LaptopIcon weight="bold" className="size-4" />Laptop</> },
-                { value: "link", label: <><LinkSimpleIcon weight="bold" className="size-4" />Link</> },
+              layoutId="add-cam-src"
+              className="w-full"
+              tabClassName="h-8 gap-1.5 px-2 text-[13px] font-normal"
+              tabs={[
+                { id: "phone", label: "Telefon", icon: <DeviceMobileCameraIcon className="size-4" /> },
+                { id: "webcam", label: "Laptop", icon: <LaptopIcon className="size-4" /> },
+                { id: "link", label: "Link", icon: <LinkSimpleIcon className="size-4" /> },
               ]}
             />
           </div>
 
           {full ? (
-            <p className="rounded-[8px] border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px] text-warn">Sunt deja 4 camere. Scoateți una din panoul camerei ca să adăugați alta.</p>
+            <p className="rounded-[14px] border border-warn/30 bg-warn/10 px-3.5 py-2.5 text-[12.5px] text-warn">
+              Sunt deja 4 camere. Scoateți una din fereastra camerei ca să adăugați alta
+            </p>
           ) : src === "phone" ? (
-            <div className="grid grid-cols-[auto_1fr] items-start gap-3">
+            <div className="glass-inset grid grid-cols-[auto_1fr] items-start gap-3 p-3">
               <img
                 key={zone + area}
                 src={`/qr.svg?cam=${zone}&area=${area}`}
                 alt="Cod QR pentru camera telefonului"
-                width={132}
-                height={132}
-                className="size-[132px] rounded-[8px] bg-white p-1.5"
+                width={124}
+                height={124}
+                className="size-[124px] rounded-[10px] bg-white p-1.5"
               />
-              <ol className="grid list-inside list-decimal gap-1.5 text-[12.5px] leading-snug text-ink-2 marker:font-semibold marker:text-ink-3">
-                <li>Scanați codul de pe același Wi-Fi.</li>
-                <li>La avertismentul de certificat alegeți „Continuă”.</li>
-                <li>„Pornește camera”, telefonul ținut orizontal, spre mulțime.</li>
+              <ol className="grid list-inside list-decimal gap-1.5 text-[12.5px] leading-snug text-ink-2 marker:text-ink-3">
+                <li>Scanați codul de pe același Wi-Fi</li>
+                <li>La avertismentul de certificat alegeți „Continuă”</li>
+                <li>„Pornește camera”, telefonul ținut orizontal, spre mulțime</li>
               </ol>
               <div className="col-span-2 text-[11px] break-all text-ink-3 tnum">{phoneUrl}</div>
             </div>
           ) : src === "webcam" ? (
             <div className="grid gap-3">
-              <p className="text-[12.5px] leading-snug text-ink-2">Camera acestui laptop, sau un iPhone conectat ca webcam.</p>
-              <Button disabled={busy} onClick={() => add("webcam")} className="h-9 gap-2 rounded-[8px] font-semibold">
-                {busy && <SpinnerGapIcon weight="bold" className="size-4 animate-spin" />}
+              <p className="text-[12.5px] leading-snug text-ink-2">Camera acestui laptop, sau un iPhone conectat ca webcam</p>
+              <button type="button" disabled={busy} onClick={() => add("webcam")} className={BTN}>
+                {busy && <SpinnerGapIcon className="size-4 animate-spin" />}
                 {busy ? "Se deschide camera…" : "Pornește camera laptopului"}
-              </Button>
+              </button>
             </div>
           ) : (
             <form
@@ -139,18 +158,18 @@ export function AddCamera() {
                 if (url.trim()) add(url.trim())
               }}
             >
-              <p className="text-[12.5px] leading-snug text-ink-2">Live de pe YouTube, cameră IP (rtsp://…) sau o aplicație de cameră IP pe telefon.</p>
+              <p className="text-[12.5px] leading-snug text-ink-2">Live de pe YouTube, cameră IP (rtsp://…) sau o aplicație de cameră IP pe telefon</p>
               <input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="rtsp://… sau https://youtube.com/watch?v=…"
                 aria-label="Link de stream"
-                className="h-9 rounded-[8px] border border-edge-2 bg-s2 px-3 text-[13px] outline-none placeholder:text-ink-3 focus-visible:border-go/60"
+                className="glass-pill h-10 px-4 text-[13px] outline-none placeholder:text-ink-3 focus-visible:border-white/30"
               />
-              <Button type="submit" disabled={busy || !url.trim()} className="h-9 gap-2 rounded-[8px] font-semibold">
-                {busy && <SpinnerGapIcon weight="bold" className="size-4 animate-spin" />}
+              <button type="submit" disabled={busy || !url.trim()} className={BTN}>
+                {busy && <SpinnerGapIcon className="size-4 animate-spin" />}
                 {busy ? "Se conectează, până la 45 s…" : "Adaugă streamul"}
-              </Button>
+              </button>
             </form>
           )}
         </div>

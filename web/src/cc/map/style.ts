@@ -1,5 +1,5 @@
 // Stilul de bază: uscat și mare desenate de noi (merg fără internet), peste ele imaginea satelitară
-// întunecată pentru camera de comandă de noapte. Etichetele sunt ale noastre (HTML), nu din dale.
+// întunecată și desaturată pentru camera de comandă de noapte. Etichetele sunt ale noastre (HTML), nu din dale.
 import type { StyleSpecification } from "maplibre-gl"
 import { SEA_RING } from "./geo"
 import { palette, rgba } from "./palette"
@@ -47,10 +47,12 @@ export function baseStyle(): StyleSpecification {
         id: "sat",
         type: "raster",
         source: "sat",
+        // ca în referință: relief gri-verzui, foarte întunecat, apa aproape neagră
         paint: {
-          "raster-brightness-max": 0.4,
-          "raster-saturation": -0.55,
-          "raster-contrast": 0.08,
+          "raster-brightness-min": 0.02,
+          "raster-brightness-max": 0.34,
+          "raster-saturation": -0.72,
+          "raster-contrast": 0.12,
           "raster-fade-duration": 250,
         },
       },

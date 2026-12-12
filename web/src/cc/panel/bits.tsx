@@ -1,46 +1,17 @@
-import { useState, type ReactNode } from "react"
+import { useState, type ComponentProps, type ReactNode } from "react"
 import { toast } from "sonner"
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react"
-import { CaretLeftIcon, UsersIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useStore } from "@/lib/store"
-import { STEPS, stepIndex, TYPE_TONE } from "@/lib/format"
-import type { IncStatus, IncType, TeamType } from "@/lib/types"
-import { LiveImg } from "@/cc/LiveImg"
-import { send, statusLabel, TEAM_ICON, TYPE_ICON } from "./lib"
+import { useNow, useSteady } from "@/lib/hooks"
+import { TYPE_TONE } from "@/lib/format"
+import type { IncType } from "@/lib/types"
+import { send, TYPE_ICON } from "./lib"
 
 /** zonă derulabilă; textul trunchiat rămâne trunchiat (Radix pune altfel display:table pe conținut) */
 export function Scroll({ className, children }: { className?: string; children: ReactNode }) {
   return <ScrollArea className={cn("min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!", className)}>{children}</ScrollArea>
-}
-
-/** bara de sus a unui detaliu: înapoi la listă + ce mai e de spus în dreapta */
-export function PanelBar({ back, onBack, children }: { back: string; onBack: () => void; children?: ReactNode }) {
-  return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-edge pr-3 pl-1.5">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex h-8 items-center gap-1 rounded-[6px] pr-2 pl-1.5 text-[13px] font-medium text-ink-2 transition-colors duration-150 hover:bg-s2 hover:text-ink"
-      >
-        <CaretLeftIcon weight="bold" className="size-3.5" />
-        {back}
-      </button>
-      <div className="ml-auto flex min-w-0 items-center gap-2">{children}</div>
-    </div>
-  )
-}
-
-export function SectionLabel({ children, right, className }: { children: ReactNode; right?: ReactNode; className?: string }) {
-  return (
-    <div className={cn("flex h-8 items-end justify-between px-4 pb-1.5 text-[12px] font-semibold text-ink-3", className)}>
-      <span>{children}</span>
-      {right != null && <span className="font-normal tnum">{right}</span>}
-    </div>
-  )
 }
 
 /** numărătoare inversă m:ss cu cifre animate */
@@ -56,92 +27,121 @@ export function Countdown({ s, className }: { s: number; className?: string }) {
   )
 }
 
-/** cele 5 etape ale unui incident, în miniatură */
-export function StepBar({ status }: { status: string }) {
-  const k = stepIndex(status as IncStatus)
-  const stuck = status === "fără echipă liberă"
-  const off = status === "fals pozitiv" || status === "anulat"
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="flex gap-[3px]" aria-label={statusLabel(status)}>
-          {STEPS.map((s, j) => (
-            <span
-              key={s.key}
-              className={cn(
-                "h-[3px] w-2.5 rounded-[1px] transition-colors duration-200",
-                off ? "bg-s3" : stuck && j === 1 ? "bg-crit" : j < k ? "bg-ink-2" : j === k ? "bg-ink" : "bg-s3"
-              )}
-            />
-          ))}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="left">{statusLabel(status)}</TooltipContent>
-    </Tooltip>
-  )
-}
+export const isCrit = (type: IncType) => TYPE_TONE[type] === "crit"
 
-export function TypeIcon({ type, muted, className }: { type: IncType; muted?: boolean; className?: string }) {
+export function TypeIcon({ type, className }: { type: IncType; className?: string }) {
   const I = TYPE_ICON[type]
-  return (
-    <I
-      weight="fill"
-      aria-hidden
-      className={cn("shrink-0", muted ? "text-ink-3" : TYPE_TONE[type] === "crit" ? "text-crit" : "text-warn", className)}
-    />
-  )
+  return <I aria-hidden className={cn("shrink-0", className)} />
 }
 
-export const toneText = (type: IncType) => (TYPE_TONE[type] === "crit" ? "text-crit" : "text-warn")
-
-/** semnul unei echipe: plin verde când e în misiune */
-export function TeamGlyph({ type, busy, className }: { type: TeamType; busy: boolean; className?: string }) {
-  const I = TEAM_ICON[type]
+/** cercul cu „!” din alertele referinței: roșu pentru critic, chihlimbar pentru atenție, gri pentru închise */
+export function Bang({ tone, className }: { tone: "crit" | "warn" | "off"; className?: string }) {
   return (
     <span
+      aria-hidden
       className={cn(
-        "grid size-8 shrink-0 place-items-center rounded-[8px] transition-colors duration-200",
-        busy ? "bg-go text-bp-bg" : "bg-s3 text-ink-2",
+        "grid size-5 shrink-0 place-items-center rounded-full text-[12px] leading-none font-semibold",
+        tone === "crit" ? "bg-crit text-white" : tone === "warn" ? "bg-warn text-bp-bg" : "bg-s3 text-ink-2",
         className
       )}
     >
-      <I weight="fill" className="size-[55%]" aria-hidden />
+      !
     </span>
   )
 }
 
-/** codul camerei; la hover arată imaginea live */
-export function CamPeek({ id, className }: { id: string; className?: string }) {
-  const c = useStore((s) => s.cams[id])
-  const zone = useStore((s) => (c ? s.graph?.zones[c.zone]?.name : undefined))
-  const label = <span className={cn("font-semibold text-ink-2", className)}>{id.toUpperCase()}</span>
-  if (!c) return label
-  const live = c.status === "live"
+/** butonul rotund de sticlă (închidere, meniu) */
+export function RoundButton({ label, className, children, ...rest }: ComponentProps<"button"> & { label: string }) {
   return (
-    <HoverCard openDelay={250} closeDelay={80}>
-      <HoverCardTrigger asChild>
-        <span className="cursor-default underline decoration-edge-2 decoration-dotted underline-offset-[3px]">{label}</span>
-      </HoverCardTrigger>
-      <HoverCardContent side="left" align="start" sideOffset={10} className="w-72 overflow-hidden rounded-[10px] border border-edge-2 p-0 ring-0">
-        <div className="aspect-video bg-s3">
-          {live ? (
-            <LiveImg id={id} alt={`Camera ${id.toUpperCase()}`} className="size-full object-cover" />
-          ) : (
-            <div className="grid size-full place-items-center text-[12px] text-ink-3">{c.status === "pauză" ? "Pauză" : "Fără semnal"}</div>
-          )}
-        </div>
-        <div className="flex items-center gap-2 px-3 py-2 text-[12px]">
-          <span className={cn("size-1.5 rounded-[2px]", live ? "bg-go" : "bg-ink-3")} />
-          <span className="font-semibold">{id.toUpperCase()}</span>
-          <span className="min-w-0 truncate text-ink-3">{zone}</span>
-          <span className="ml-auto flex items-center gap-1 text-ink-2 tnum">
-            <UsersIcon weight="bold" className="size-3.5" />
-            {c.count || c.persons}
-          </span>
-        </div>
-      </HoverCardContent>
-    </HoverCard>
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn("glass-pill grid size-8 shrink-0 place-items-center text-ink-2 transition-colors duration-150 hover:text-ink", className)}
+      {...rest}
+    >
+      {children}
+    </button>
   )
+}
+
+/** ceasul de pe imaginea camerei: ora festivalului, cu secundele care curg */
+export function useCamClock() {
+  const clock = useStore((s) => s.clock)
+  const nowS = useNow(1000)
+  return `${clock}:${String(Math.floor(nowS) % 60).padStart(2, "0")}`
+}
+
+/**
+ * Imaginea camerei cu suprapunerile din referință: „● REC · LIVE” sus-stânga, codul camerei sus-dreapta,
+ * chenarul roșu cu eticheta lui, locul jos-stânga și ora jos-dreapta.
+ */
+export function Frame({
+  children,
+  rec,
+  cam,
+  box,
+  place,
+  time,
+  big,
+  onOpen,
+  openLabel,
+  className,
+}: {
+  children: ReactNode
+  rec?: string
+  cam?: string
+  box?: string | null
+  place?: string
+  time?: string
+  big?: boolean
+  onOpen?: () => void
+  openLabel?: string
+  className?: string
+}) {
+  const txt = big ? "text-[12.5px]" : "text-[11px]"
+  const body = (
+    <>
+      <div className="absolute inset-0 [&>canvas]:size-full [&>canvas]:object-cover [&>img]:size-full [&>img]:object-cover [&>video]:size-full [&>video]:object-cover [&>*]:saturate-[.55]">
+        {children}
+      </div>
+      {/* linii de baleiaj și vignetă, ca la un monitor CCTV */}
+      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(0deg,rgb(255_255_255/0.035)_0_1px,transparent_1px_3px)]" />
+      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgb(0_0_0/0.5))]" />
+      {box && (
+        <span aria-hidden className={cn("pointer-events-none absolute border border-crit/85", big ? "inset-[16%_22%_9%_18%]" : "inset-[30%_16%_9%_14%]")}>
+          <span className={cn("absolute bottom-full -left-px mb-px rounded-[3px] bg-crit px-1.5 font-medium whitespace-nowrap text-white", big ? "h-6 text-[12.5px] leading-6" : "h-[18px] text-[10.5px] leading-[18px]")}>
+            {box}
+          </span>
+        </span>
+      )}
+      {rec && (
+        <span className={cn("absolute top-2.5 left-3 flex items-center gap-1.5 font-medium text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]", txt)}>
+          <span className="size-1.5 rounded-full bg-crit" />
+          {rec}
+        </span>
+      )}
+      {cam && <span className={cn("absolute top-2.5 right-3 font-medium text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.7)] tnum", txt)}>{cam}</span>}
+      {place && <span className={cn("absolute bottom-2.5 left-3 max-w-[60%] truncate text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]", txt)}>{place}</span>}
+      {time && <span className={cn("absolute right-3 bottom-2.5 text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.7)] tnum", txt)}>{time}</span>}
+    </>
+  )
+  const cls = cn("relative block w-full overflow-hidden bg-bp-bg ring-1 ring-white/10", big ? "rounded-[16px]" : "rounded-[12px]", className)
+  if (!onOpen) return <div className={cls}>{body}</div>
+  return (
+    <button type="button" onClick={onOpen} aria-label={openLabel} className={cn(cls, "text-left transition-shadow duration-200 hover:ring-white/30")}>
+      {body}
+    </button>
+  )
+}
+
+/** butonul principal, pastila deschisă din referință („Dispatch”) */
+export const PILL_PRIMARY =
+  "h-9 rounded-full bg-[linear-gradient(180deg,rgb(250_250_250),rgb(205_205_208))] px-4 text-[13.5px] font-medium whitespace-nowrap text-bp-bg shadow-[inset_0_1px_0_rgb(255_255_255/0.9),0_6px_16px_-6px_rgb(0_0_0/0.6)] transition-[filter] duration-150 hover:brightness-105 disabled:opacity-50"
+
+/** fundal gol pentru o cameră fără imagine */
+export function NoSignal({ children }: { children: ReactNode }) {
+  return <div className="grid size-full place-items-center px-6 text-center text-[12.5px] text-ink-3">{children}</div>
 }
 
 /** o intrare manuală în jurnal; Enter trimite */
@@ -155,11 +155,11 @@ export function NoteInput({ refId, className }: { refId?: string; className?: st
     const err = await send("/api/log", refId ? { msg: m, ref: refId } : { msg: m })
     setBusy(false)
     if (err === null) setMsg("")
-    else toast.error(err || "Nota nu a ajuns la server.")
+    else toast.error(err || "Nota nu a ajuns la server")
   }
   return (
     <form
-      className={cn("flex h-8 items-center gap-2 rounded-[8px] border border-edge bg-bp-bg/40 pr-1 pl-2.5 focus-within:border-edge-2", className)}
+      className={cn("glass-pill flex h-9 items-center gap-2 pr-1 pl-3.5 focus-within:border-white/25", className)}
       onSubmit={(e) => {
         e.preventDefault()
         submit()
@@ -171,15 +171,21 @@ export function NoteInput({ refId, className }: { refId?: string; className?: st
         maxLength={500}
         placeholder={refId ? "Notă la incident, ex. mesaj radio" : "Notă în jurnal, ex. mesaj radio"}
         aria-label="Notă în jurnal"
-        className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+        className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
       />
       <button
         type="submit"
         disabled={!msg.trim() || busy}
-        className="h-6 rounded-[6px] px-2 text-[12px] font-semibold text-ink-2 transition-colors duration-150 hover:bg-s2 hover:text-ink disabled:opacity-40"
+        className="h-7 rounded-full px-3 text-[12.5px] font-medium text-ink-2 transition-colors duration-150 hover:bg-white/10 hover:text-ink disabled:opacity-40"
       >
         Adaugă
       </button>
     </form>
   )
+}
+
+/** cifră animată care se schimbă cel mult o dată la 2 s, pentru valorile care vin de 4 ori pe secundă */
+export function SteadyFlow({ value, ...rest }: ComponentProps<typeof NumberFlow>) {
+  const shown = useSteady(value)
+  return <NumberFlow value={shown} {...rest} />
 }

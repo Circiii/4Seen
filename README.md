@@ -2,7 +2,7 @@
 
 Live & Festivals · HACKSTAGE 2026. Cod scris integral la eveniment, pe 12.12.2026.
 
-4seen vede problemele din mulțime înainte să devină urgențe și duce cea mai apropiată echipă la locul exact. Culorile interfeței urmează paleta Beach, Please! (negru, verde neon, magenta, auriu). Nu este software oficial BP.
+4seen vede problemele din mulțime înainte să devină urgențe și duce cea mai apropiată echipă la locul exact. Nu este software oficial BP.
 
 ## Ideea (textul pentru prejurizare)
 
@@ -33,7 +33,7 @@ Cele două componente opționale pot lipsi din demo. Restul sistemului nu depind
 
 ### Ce e simulat (o spunem deschis)
 
-- Harta e o amplasare orientativă a festivalului peste imaginea din satelit a plajei din Costinești, nu harta oficială BP. Imaginea din satelit e mai veche decât festivalul.
+- Harta e pusă pe terenul Nibiru dintre Costinești și Tuzla, unde se ține Beach, Please! (OpenStreetMap). Zonele și scenele din interior sunt o amplasare orientativă, nu harta oficială BP. Imaginea din satelit e mai veche decât festivalul.
 - Pozițiile echipelor pe hartă sunt simulate și în Live.
 - Densitatea zonelor fără cameră vine din scenariul serii: ziua 3, caniculă, headliner la 23:00.
 - Camerele din demo sunt clipuri reale de festival (Pexels / Mixkit), redate în buclă ca fluxuri live.
@@ -116,7 +116,7 @@ Surse:
 - **Telefonul ca cameră** (întârziere mică, doar Wi-Fi local): „Adaugă cameră” → „Telefon” → scanați codul QR. Pagina e pe HTTPS (portul serverului + 1, certificat generat local în `.certs/`), pentru că browserul dă acces la cameră doar pe HTTPS. La primul acces telefonul arată un avertisment de certificat: „Continuă”. Apoi „Pornește camera”.
 - **Camera laptopului**: „Adaugă cameră” → „Laptop” (sau iPhone conectat ca webcam).
 - **Link**: live de pe YouTube, cameră IP `rtsp://…` sau o aplicație de cameră IP pe telefon.
-- Maximum 4 camere pe hartă. Apăsați pe o cameră ca să vedeți datele ei în panoul din dreapta; de acolo o și scoateți.
+- Maximum 4 camere pe hartă. Apăsați pe o cameră ca să o deschideți pe tot ecranul, cu datele ei; de acolo o și scoateți.
 
 Calibrare (opțional, `POST /api/cams` la adăugare sau `PATCH /api/cams/{id}` oricând):
 
@@ -141,11 +141,15 @@ Robustețe: un telefon care nu mai trimite cadre valide 3 s devine „fără sem
 
 ## Interfața
 
-Aplicația din `web/` e scrisă în React + TypeScript + Tailwind + shadcn/ui, construită cu Vite. Harta folosește MapLibre GL (react-map-gl), cu imagini din satelit Esri; iconițele sunt Phosphor, cifrele animate NumberFlow, animațiile Motion.
+Aplicația din `web/` e scrisă în React + TypeScript + Tailwind + shadcn/ui, construită cu Vite. Harta folosește MapLibre GL (react-map-gl), cu imagini din satelit Esri; iconițele sunt Phosphor, cifrele animate NumberFlow, animațiile Motion, fontul Figtree. Tab-urile animate și cardul de sticlă de pe hartă pornesc de la componente publice de pe 21st.dev (Animated Tabs, Glass Card).
 
-- Bara de sus: „Demo / Live”, „Acum / Următoarea oră”, „Incident de test” (în Demo), „Adaugă cameră” (în Live), „Telefon” (codul QR pentru telefonul lui M1), „Jurnal”.
-- Harta: zonele colorate după risc, densitatea mulțimii, echipele, traseele și camerele cu unghiul de vedere. Imaginea unei camere apare doar la cerere: hover pe cameră, tabul „Camere” sau cardul incidentului. În Live, zonele fără cameră apar „fără date”.
-- Panoul din dreapta are trei taburi, „Incidente”, „Camere” și „Echipe”. Cardul incidentului are clipul, echipa trimisă, traseul și butoanele „Confirmă alerta”, „Fals pozitiv”, „Realocă”, „Închide rezolvat”. Prognoza se deschide din „Următoarea oră”.
+Harta din satelit ocupă tot ecranul, iar peste ea stau carduri de sticlă:
+- Bara de sus: „Hartă live”, „Camere” (toate camerele pe tot ecranul), „Echipe”, „Prognoză”, „Jurnal”. În dreapta: ora și modul, telefonul echipei M1 (cod QR), clopoțelul cu alertele deschise și meniul operatorului (viteza ceasului, „Resetează demo”).
+- Sub titlu: „Incident de test” (în Demo) sau „Adaugă cameră” (în Live) și comutatorul „Demo / Live”.
+- Stânga: echipele și camerele pe tipuri, starea lor, „Risc medical” (istoric, prognoză și motivele modelului) și „De urmărit”.
+- Centru: harta cu zonele după risc, densitatea mulțimii, echipele, traseele și camerele cu unghiul de vedere; cardul echipei trimise; jos, legenda și „Prognoză pe zone” (pe zonă sau timpii de răspuns). În Live, zonele fără cameră apar „fără date”.
+- Dreapta: „Alerte live”, grupate pe tipuri. Alerta deschisă are imaginea camerei, echipa sugerată și butoanele „Confirmă”, „Fals pozitiv”, „Realocă”, „Închide rezolvat”. Dedesubt, „Oameni în cadre”.
+- Imaginea unei camere apare doar la cerere: hover pe cameră, „Camere”, „De urmărit” sau alerta. Se deschide pe tot ecranul, cu calibrarea cadrului.
 - Build-ul e în `static/app/` și este inclus în repo. FastAPI îl servește la `/`, `/echipa/{id}` și `/camera`. Laptopul de demo nu are nevoie de Node.
 - Rebuild după orice schimbare în `web/`:
 
@@ -180,6 +184,7 @@ npm run build
 | Recharts | MIT |
 | Lucide | ISC |
 | Geist (font) | OFL |
+| Figtree (font) | OFL |
 | Barlow Condensed (font) | OFL |
 
 Clipuri video:

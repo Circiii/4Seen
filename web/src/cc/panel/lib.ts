@@ -1,4 +1,3 @@
-import { create } from "zustand"
 import {
   ArrowsLeftRightIcon,
   FirstAidIcon,
@@ -11,39 +10,17 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import { post, useStore } from "@/lib/store"
-import { mmss } from "@/lib/format"
-import type { AuditEntry, IncType, Incident, Team, TeamStatus, TeamType } from "@/lib/types"
+import { mmss, TYPE_HINT } from "@/lib/format"
+import type { AuditEntry, IncType, Incident, Team, TeamType } from "@/lib/types"
+import { useUI } from "@/cc/ui"
 
 export const EASE = [0.16, 1, 0.3, 1] as const
 
-// ---------- starea panoului ----------
-export type PanelTab = "inc" | "cam" | "team"
-
-/** tabul deschis în panou; urmează și harta (o cameră sau un incident ales acolo) */
-export const usePanel = create<{ tab: PanelTab }>(() => ({ tab: "inc" }))
-
-useStore.subscribe((s, p) => {
-  if (s.camFocus && s.camFocus !== p.camFocus) usePanel.setState({ tab: "cam" })
-  else if (s.focus && s.focus !== p.focus) usePanel.setState({ tab: "inc" })
-})
-
-export function setTab(tab: PanelTab) {
-  const s = useStore.getState()
-  // camera deschisă rămâne doar cât stăm pe tabul Camere
-  if (tab !== "cam" && s.camFocus) s.setCamFocus(null)
-  usePanel.setState({ tab })
-}
-
+// ---------- navigare ----------
+/** deschide un incident în coloana dreaptă (și închide fereastra CCTV, dacă e deschisă) */
 export function openIncident(id: string) {
-  const s = useStore.getState()
-  if (s.camFocus) s.setCamFocus(null)
-  s.setFocus(id)
-  usePanel.setState({ tab: "inc" })
-}
-
-export function openCamera(id: string) {
-  useStore.getState().setCamFocus(id)
-  usePanel.setState({ tab: "cam" })
+  useUI.getState().setCctv(null)
+  useStore.getState().setFocus(id)
 }
 
 // ---------- incidente ----------
@@ -55,16 +32,14 @@ export const TYPE_ICON: Record<IncType, Icon> = {
   "DENSITATE": UsersThreeIcon,
 }
 
-/** câmpurile noi trimise de server (până ajung în lib/types.ts) */
-export type IncX = Incident & {
-  confirmed?: boolean
-  t_confirm?: number | null
-  t_close?: number | null
-  closed_by?: string | null
-  close_reason?: string | null
-  team_was?: string
+/** numele grupurilor din „Alerte live” */
+export const GROUP_LABEL: Record<IncType, string> = {
+  "CĂDERE": "Cădere",
+  "CONFLICT": "Conflict",
+  "CONTRA-FLUX": "Contrasens",
+  "TURBULENȚĂ": "Turbulență",
+  "DENSITATE": "Aglomerare",
 }
-export const X = (i: Incident) => i as IncX
 
 export const STATUS_LABEL: Record<string, string> = {
   nou: "Detectat",
@@ -84,11 +59,25 @@ export const isOpen = (i: Incident) => !CLOSED.has(i.status)
 /** închis fără intervenție (fals pozitiv / anulat) */
 export const isVoid = (i: Incident) => !isOpen(i) && i.status !== "rezolvat"
 /** când s-a închis */
-export const closedAt = (i: Incident) => X(i).t_close ?? i.t_resolve ?? null
+export const closedAt = (i: Incident) => i.t_close ?? i.t_resolve ?? null
 
 /** coada: întâi gravitatea, apoi cele mai noi */
 export function byQueue(a: Incident, b: Incident) {
   return b.sev - a.sev || b.ts - a.ts
+}
+
+/** titlul alertei: ce vede camera */
+export function headline(i: Incident) {
+  return i.detail && i.detail !== "eveniment simulat pentru test" ? cap(i.detail) : TYPE_HINT[i.type]
+}
+
+/** „acum 6 min” */
+export function agoText(nowS: number, ts: number) {
+  const s = Math.max(0, nowS - ts)
+  if (s < 10) return "chiar acum"
+  if (s < 60) return `acum ${Math.floor(s)} s`
+  if (s < 3600) return `acum ${Math.floor(s / 60)} min`
+  return `acum ${Math.floor(s / 3600)} h`
 }
 
 /** secunde rămase până ajunge echipa: din progresul ei pe traseu (pe hartă mișcarea e accelerată) */
@@ -98,7 +87,7 @@ export function etaLeft(i: Incident, t?: Team): number | null {
   if (!t || t.status !== "în drum" || !i.route) return i.eta
   const legs = i.route.legs
   const k = Math.min(t.leg_i ?? 0, legs.length)
-  let done = (t as Team & { leg_t?: number }).leg_t ?? 0
+  let done = t.leg_t ?? 0
   for (let j = 0; j < k; j++) done += legs[j].secs
   return Math.max(0, i.eta - done)
 }
@@ -126,6 +115,9 @@ export function elapsed(s: number): string {
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** "4,2" */
+export const one = (v: number) => v.toLocaleString("ro-RO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
 // ---------- comenzi către server ----------
 /** acțiunile operatorului pe incident (app.py: /api/incidents/{id}/confirm | dismiss | resolve | reassign) */
 export const incUrl = (id: string, act: "confirm" | "dismiss" | "resolve" | "reassign") => `/api/incidents/${id}/${act}`
@@ -148,12 +140,14 @@ export async function send(url: string, body?: unknown, method = "POST"): Promis
 // ---------- echipe ----------
 export const TEAM_ICON: Record<TeamType, Icon> = { medic: FirstAidKitIcon, sec: ShieldIcon, steward: IdentificationBadgeIcon }
 
-export const TEAM_STATUS: Record<TeamStatus, { label: string; tone: string }> = {
-  liber: { label: "Liber", tone: "text-ink-3" },
-  alocat: { label: "Așteaptă", tone: "text-warn" },
-  "în drum": { label: "În drum", tone: "text-go" },
-  "la fața locului": { label: "Ajuns", tone: "text-go" },
-  repoziționare: { label: "Se mută", tone: "text-go" },
+/** centrul unei zone, în unitățile hărții */
+export function zoneCenter(poly: [number, number][] | undefined): [number, number] | null {
+  if (!poly?.length) return null
+  let x = 0
+  let y = 0
+  for (const [a, b] of poly) {
+    x += a
+    y += b
+  }
+  return [x / poly.length, y / poly.length]
 }
-
-export const TEAM_ORDER: Record<TeamType, number> = { medic: 0, sec: 1, steward: 2 }

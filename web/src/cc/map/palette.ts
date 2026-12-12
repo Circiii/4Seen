@@ -11,7 +11,7 @@ const TOKENS = {
   go: "--bp-green",
   warn: "--bp-gold",
   crit: "--bp-red",
-  next: "--bp-magenta",
+  next: "--bp-magenta", // teal-ul prognozei (numele tokenului e vechi)
 } as const
 
 export type Palette = Record<keyof typeof TOKENS, RGB> & { sea: RGB; land: RGB }
@@ -37,8 +37,8 @@ export function palette(): Palette {
   c.width = c.height = 1
   const ctx = c.getContext("2d", { willReadFrequently: true })
   const p = Object.fromEntries(Object.entries(TOKENS).map(([k, v]) => [k, read(v, ctx)])) as Record<keyof typeof TOKENS, RGB>
-  // marea și uscatul pentru fundalul fără imagini: suprafețele interfeței, marea trasă spre albastru-noapte
-  cache = { ...p, land: mix(p.bg, p.s2, 0.55), sea: mix(p.bg, [14, 38, 54], 0.75) }
+  // marea și uscatul pentru fundalul fără imagini: uscat gri-verzui închis, marea negru-albăstrui
+  cache = { ...p, land: mix(p.bg, [30, 34, 30], 0.7), sea: mix(p.bg, [10, 20, 28], 0.8) }
   return cache
 }
 

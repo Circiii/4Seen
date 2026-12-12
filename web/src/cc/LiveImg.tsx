@@ -6,8 +6,23 @@ import { useEffect, useRef } from "react"
  * Confirmăm imediat ce cadrul a sosit, iar decodarea merge în paralel cu următorul transfer; dacă decodarea rămâne în
  * urmă, desenăm doar cel mai nou cadru. Dacă serverul nu are /ws/view, cerem cadre de la /snap.
  */
-export function LiveImg({ id, alt, className }: { id: string; alt: string; className: string }) {
+export function LiveImg({
+  id,
+  alt,
+  className,
+  onSize,
+}: {
+  id: string
+  alt: string
+  className: string
+  /** dimensiunea cadrului, la prima imagine și când se schimbă */
+  onSize?: (w: number, h: number) => void
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const sizeRef = useRef(onSize)
+  useEffect(() => {
+    sizeRef.current = onSize
+  })
   useEffect(() => {
     let alive = true
     let ws: WebSocket | null = null
@@ -38,6 +53,7 @@ export function LiveImg({ id, alt, className }: { id: string; alt: string; class
           if (c.width !== bmp.width || c.height !== bmp.height) {
             c.width = bmp.width
             c.height = bmp.height
+            sizeRef.current?.(bmp.width, bmp.height)
           }
           c.getContext("2d")!.drawImage(bmp, 0, 0)
         }

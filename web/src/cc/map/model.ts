@@ -1,9 +1,10 @@
 // Ce arată harta din starea serverului: incidentul activ, camerele în alertă, rutele echipelor.
 import { levelOf } from "@/lib/format"
-import type { CamState, Graph, Incident, Pt, Risk, Team } from "@/lib/types"
+import { CLOSED, type CamState, type Graph, type Incident, type Pt, type Risk, type Team } from "@/lib/types"
 import type { CamPlace } from "./geo"
 
-export const isOpen = (i: Incident) => i.status !== "rezolvat"
+/** deschis = nici rezolvat, nici fals pozitiv, nici anulat */
+export const isOpen = (i: Incident) => !CLOSED.has(i.status)
 
 /** incidentul pe care îl urmărește operatorul: cel selectat dacă e deschis, altfel cel mai nou deschis */
 export function activeIncident(incidents: Record<string, Incident>, focus: string | null): Incident | null {
@@ -107,4 +108,18 @@ export function zoneRisk(risk: Risk | null | undefined, id: string, future: bool
   if (r.level != null) return { lv: r.level, val: r.lam }
   if (r.lam != null) return { lv: levelOf(r.lam), val: r.lam }
   return { lv: null, val: null }
+}
+
+// ---------- echipa în drum ----------
+/** secunde rămase până ajunge echipa și progresul pe traseu (0–1); leg_t = secunde parcurse pe pasul curent */
+export function teamProgress(i: Incident | undefined, t: Team): { left: number | null; frac: number } {
+  if (!i) return { left: null, frac: 0 }
+  if (t.status === "la fața locului" || i.status === "la fața locului") return { left: 0, frac: 1 }
+  if (i.eta == null) return { left: null, frac: 0 }
+  if (t.status !== "în drum" || !i.route) return { left: i.eta, frac: 0 }
+  const legs = i.route.legs
+  const k = Math.min(t.leg_i ?? 0, legs.length)
+  let done = t.leg_t ?? 0
+  for (let j = 0; j < k; j++) done += legs[j].secs
+  return { left: Math.max(0, i.eta - done), frac: i.eta > 0 ? Math.min(1, done / i.eta) : 1 }
 }

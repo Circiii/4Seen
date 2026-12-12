@@ -1,0 +1,153 @@
+// Zona centrală de jos, ca în referință: butoanele rotunde ale hărții și straturile, bara-legendă de sticlă
+// și cardul „Prognoză pe zone”. Containerul lasă clicurile să treacă spre hartă; doar cardurile le prind.
+import type { ReactNode } from "react"
+import {
+  CrosshairSimpleIcon,
+  MinusIcon,
+  NavigationArrowIcon,
+  PlusIcon,
+  PolygonIcon,
+  ThermometerSimpleIcon,
+  UsersThreeIcon,
+  VideoCameraIcon,
+  type Icon,
+} from "@phosphor-icons/react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { DOCK_H, GAP, RAIL_L, RAIL_R } from "@/cc/layout"
+import { useStore } from "@/lib/store"
+import { cn } from "@/lib/utils"
+import { VENUE } from "@/cc/map/geo"
+import { isFuture } from "@/cc/map/model"
+import { LAYER_KEYS, useMapUi, type LayerKey } from "@/cc/map/mapStore"
+import { GLASS_DOT } from "@/cc/map/markers"
+import { ZoneCard } from "./ZoneCard"
+
+const LEGEND_H = 40
+
+export function CenterDock() {
+  return (
+    <div
+      className="pointer-events-none absolute z-10 flex flex-col gap-2"
+      style={{ left: GAP + RAIL_L + GAP, right: GAP + RAIL_R + GAP, bottom: GAP, height: DOCK_H }}
+    >
+      <MapButtons />
+      <Legend />
+      <ZoneCard />
+    </div>
+  )
+}
+
+// ---------- butoanele hărții și straturile ----------
+const LAYERS: { key: LayerKey; label: string; icon: Icon }[] = [
+  { key: "cams", label: "Camere", icon: VideoCameraIcon },
+  { key: "teams", label: "Echipe", icon: UsersThreeIcon },
+  { key: "crowd", label: "Mulțime", icon: ThermometerSimpleIcon },
+  { key: "zones", label: "Zone", icon: PolygonIcon },
+]
+
+function MapButtons() {
+  const ctl = useMapUi((s) => s.ctl)
+  const layers = useMapUi((s) => s.layers)
+  const setLayers = useMapUi((s) => s.setLayers)
+  const satOk = useMapUi((s) => s.satOk)
+  const demo = useStore((s) => s.mode === "demo")
+  return (
+    <div className="absolute bottom-full left-0 right-0 mb-3 flex items-center gap-2">
+      <Round label="Mărește" onClick={() => ctl?.zoomIn()}>
+        <PlusIcon className="size-4" />
+      </Round>
+      <Round label="Recentrează pe festival" onClick={() => ctl?.recenter()}>
+        <CrosshairSimpleIcon className="size-4" />
+      </Round>
+      <Round label="Micșorează" onClick={() => ctl?.zoomOut()}>
+        <MinusIcon className="size-4" />
+      </Round>
+      <span className="fs-halo ml-1.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-ink-3">
+        <NavigationArrowIcon weight="fill" className="size-3 shrink-0" style={{ transform: `rotate(${45 - VENUE.bearing}deg)` }} aria-label="Nordul" />
+        <span className="truncate">
+          Amplasare orientativă{demo ? " · date simulate" : ""}
+          {satOk === false ? " · fără imagini satelitare" : " · imagini Esri, Maxar"}
+        </span>
+      </span>
+      <div role="group" aria-label="Straturi afișate pe hartă" className="ml-auto flex items-center gap-1.5">
+        {LAYERS.map(({ key, label, icon: I }) => {
+          const on = layers[key]
+          return (
+            <Round
+              key={key}
+              label={on ? `Ascunde ${label.toLowerCase()}` : `Arată ${label.toLowerCase()}`}
+              pressed={on}
+              onClick={() => setLayers(LAYER_KEYS.filter((k) => (k === key ? !on : layers[k])))}
+            >
+              <I weight={on ? "fill" : "regular"} className="size-4" />
+            </Round>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function Round({ label, onClick, pressed, children }: { label: string; onClick: () => void; pressed?: boolean; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={label}
+          aria-pressed={pressed}
+          className={cn(
+            "pointer-events-auto grid size-9 shrink-0 place-items-center rounded-full text-ink transition-colors hover:border-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+            GLASS_DOT,
+            pressed === false && "text-ink-3",
+            pressed && "pill-on"
+          )}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+// ---------- legenda: o bară-pastilă de sticlă pe toată lățimea ----------
+function Legend() {
+  const future = useStore((s) => isFuture(s.view, s.fcStep, s.risk))
+  const live = useStore((s) => s.mode === "live")
+  return (
+    <ul
+      aria-label="Legenda hărții"
+      className="glass-pill pointer-events-auto flex shrink-0 items-center justify-between gap-x-3 overflow-hidden px-4 text-[12px] whitespace-nowrap text-ink"
+      style={{ height: LEGEND_H }}
+    >
+      <Key swatch={<span className="h-[2.5px] w-5 rounded-full bg-ink" />}>Traseu echipă</Key>
+      <Key swatch={<span className="h-0 w-5 border-t-2 border-dashed border-crit" />}>Prin mulțime</Key>
+      <Key swatch={<span className={cn("size-3.5 rounded-full", GLASS_DOT)} />}>Echipă</Key>
+      <Key swatch={<span className="grid size-3 place-items-center rounded-full bg-white/15 ring-1 ring-white/45"><span className="size-1.5 rounded-full bg-ink" /></span>}>Cameră</Key>
+      {future ? (
+        <Key swatch={<Glow className="border-next shadow-[0_0_8px_rgb(127_212_193/0.6)]" />}>Risc prognozat</Key>
+      ) : (
+        <>
+          <Key swatch={<Glow className="border-warn shadow-[0_0_8px_rgb(224_167_67/0.6)]" />}>Risc ridicat</Key>
+          <Key swatch={<Glow className="border-crit shadow-[0_0_8px_rgb(229_83_75/0.6)]" />}>Critic</Key>
+        </>
+      )}
+      {live && <Key swatch={<span className="size-3 rounded-[3px] border border-dotted border-ink-3" />}>Fără date</Key>}
+    </ul>
+  )
+}
+
+function Key({ swatch, children }: { swatch: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex shrink-0 items-center gap-1.5">
+      <span className="grid w-5 place-items-center" aria-hidden>
+        {swatch}
+      </span>
+      {children}
+    </li>
+  )
+}
+
+const Glow = ({ className }: { className: string }) => <span className={cn("size-3 rounded-[3px] border", className)} />

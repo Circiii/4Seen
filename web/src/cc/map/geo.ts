@@ -1,17 +1,19 @@
 // Geometria hărții: unitățile locale ale grafului (≈ metri, x spre dreapta, y în jos, marea la y negativ)
 // așezate pe coasta reală de la Costinești.
 import type { Graph, Pt } from "@/lib/types"
+import { MAP_PADDING } from "@/cc/layout"
+
+export type Padding = { top: number; bottom: number; left: number; right: number }
 
 /**
- * Unde stă schema pe pământ. lat/lon = punctul local (0, 0), colțul dinspre mare și nord al gardului.
- * Fâșia de coastă dintre Costinești și Tuzla, la nord de stațiune: câmp deschis lângă plajă, fără case.
- * Țărmul de aici merge spre 5° (aproape nord–sud), deci bearing = 95°: marea e sus pe ecran, ca în schema veche,
- * iar linia de țărm a schemei (y = −46) cade pe linia apei. Scenele stau la 20–40 m de apă, restul spre uscat.
- * metersPerUnit = 0,72: gardul (704 × 426 u) devine ~507 × 307 m (~16 ha), cât fâșia dintre apă și drum.
- * Incinta reală NIBIRU / Beach, Please! (OSM way 1366545872, ~20,4 ha) e ~1 km mai la sud-vest și mai departe
- * de apă; schema e orientativă, de aceea pe hartă scrie „Amplasare orientativă”.
+ * Unde stă schema pe pământ. lat/lon = punctul local (0, 0), colțul gardului dinspre mare și nord-est.
+ * Incinta reală NIBIRU, unde are loc Beach, Please! (OSM way 1366545872, amenity=events_venue, ~20,5 ha),
+ * între Costinești și Tuzla, la ~250–400 m de apă. Parcelele de aici merg pe 24° / 114°, iar marea e spre 114°
+ * (est-sud-est), deci bearing = 114°: marea rămâne sus pe ecran, iar campingul Beach Please (OSM way 1300278469)
+ * cade la stânga gardului, ca în schemă. metersPerUnit = 0,72: gardul (704 × 426 u) devine ~507 × 307 m,
+ * lipit de latura dinspre mare a incintei. Zonele și scenele din interior rămân schematice („Amplasare orientativă”).
  */
-export const VENUE = { lat: 43.97768, lon: 28.65575, bearing: 95, metersPerUnit: 0.72 } as const
+export const VENUE = { lat: 43.96552, lon: 28.64699, bearing: 114, metersPerUnit: 0.72 } as const
 
 /** gardul schemei (unități locale) */
 export const FENCE = { x0: 6, y0: -4, x1: 710, y1: 422 } as const
@@ -220,20 +222,18 @@ export const SEA_RING: [number, number][] = [...COAST, [28.8, 43.91], [28.8, 43.
 export const MAX_BOUNDS: [number, number, number, number] = [28.59, 43.94, 28.73, 44.01]
 
 /**
- * Camera care încadrează gardul în containerul dat (w × h px), cu sus = spre mare; marginea de sus e mai mare
- * ca să se vadă plaja și apa deasupra scenelor.
+ * Camera care încadrează gardul în zona liberă dintre coloane (w × h px = tot ecranul), cu sus = spre mare.
+ * Padding-ul (MAP_PADDING) rămâne pe cameră, deci și zborurile la incidente se centrează în zona liberă.
  * MapLibre: la zoom z lumea are 512·2^z px.
  */
-export function venueCamera(w: number, h: number, pad = { top: 150, right: 40, bottom: 140, left: 40 }) {
+export function venueCamera(w: number, h: number, pad: Padding = MAP_PADDING) {
   const s = VENUE.metersPerUnit
   const wm = (FENCE.x1 - FENCE.x0) * s
   const hm = (FENCE.y1 - FENCE.y0) * s
-  const mpp = Math.max(wm / Math.max(120, w - pad.left - pad.right), hm / Math.max(120, h - pad.top - pad.bottom))
+  // ecran mic: nu lăsăm zona liberă sub 240 px, ca harta să nu se micșoreze absurd
+  const fw = Math.max(240, w - pad.left - pad.right)
+  const fh = Math.max(200, h - pad.top - pad.bottom)
+  const mpp = Math.max(wm / fw, hm / fh) * 1.04
   const zoom = Math.log2((40075016.686 * Math.cos(PHI)) / (512 * mpp))
-  // centrul gardului, deplasat ca să compenseze marginile inegale (în pixeli → unități locale)
-  const dxPx = (pad.left - pad.right) / 2
-  const dyPx = (pad.top - pad.bottom) / 2
-  const [cx, cy] = FENCE_CENTER
-  const center = toLngLat(cx - (dxPx * mpp) / s, cy - (dyPx * mpp) / s)
-  return { center, zoom, bearing: VENUE.bearing }
+  return { center: toLngLat(FENCE_CENTER[0], FENCE_CENTER[1]), zoom, bearing: VENUE.bearing, padding: pad }
 }

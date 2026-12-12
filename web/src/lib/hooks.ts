@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 /** secunda curentă (epoch), reîmprospătată periodic — pentru „acum 12 s” și numărători */
 export function useNow(ms = 1000) {
@@ -8,6 +8,21 @@ export function useNow(ms = 1000) {
     return () => clearInterval(id)
   }, [ms])
   return t
+}
+
+/** valoarea afișată se schimbă cel mult o dată la `ms`: starea vine de 4 ori pe secundă, iar cifrele
+ *  animate ar sta mereu în mișcare */
+export function useSteady<T>(value: T, ms = 2000): T {
+  const [shown, setShown] = useState(value)
+  const latest = useRef(value)
+  useEffect(() => {
+    latest.current = value
+  }, [value])
+  useEffect(() => {
+    const id = setInterval(() => setShown(latest.current), ms)
+    return () => clearInterval(id)
+  }, [ms])
+  return shown
 }
 
 let ctx: AudioContext | null = null

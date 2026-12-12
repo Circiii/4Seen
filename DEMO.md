@@ -11,13 +11,13 @@
    - Clipurile din `videos/real/` nu sunt în repo. Copiați folderul pe laptop înainte.
    - `--crowd` numără oamenii din fiecare cadru. La prima pornire descarcă modelul (~640 MB), deci rulați o dată cu internet.
 2. Pe laptop deschideți http://localhost:8765, pe tot ecranul (F11).
-   - Verificați: harta din satelit cu marea sus, cele patru camere ca pictograme cu unghiul de vedere, 8 echipe pe hartă și „Echipe 8/8” în dreapta.
-   - Imaginea camerelor nu stă pe hartă: o vedeți la hover pe cameră, în tabul „Camere” sau în cardul incidentului.
-3. Pe telefonul „medicului” apăsați „Telefon” în bara de sus și scanați codul QR pentru M1. Sau deschideți `http://<IP>:8765/echipa/M1`.
+   - Verificați: harta din satelit pe tot ecranul, pe terenul real al festivalului (Nibiru), cu marea sus; cele patru camere cu unghiul de vedere și 8 echipe pe hartă; în stânga, „4 Camere” și „Live 4”.
+   - Imaginea camerelor nu stă pe hartă: o vedeți la hover pe cameră, cu „Camere” din bara de sus (toate pe tot ecranul), în „De urmărit” din stânga sau în alerta din dreapta.
+3. Pe laptop apăsați butonul cu căști din dreapta sus („Telefonul echipei M1”) și scanați codul QR cu telefonul „medicului”. Sau deschideți `http://<IP>:8765/echipa/M1`.
    - Apăsați „Activează sunetul și vibrația”. Fără asta telefonul nu sună.
    - Telefonul trebuie să fie pe același Wi-Fi. Dacă nu e, deschideți /echipa/M1 într-un tab de browser.
-4. Închideți panoul „Jurnal”, dacă e deschis. Viteza ceasului: 1×.
-5. Chiar înainte să începeți să vorbiți apăsați „Incident de test” → „Resetează demo” (ultimul rând din meniu). Se golesc incidentele, echipele revin la bază, ceasul revine la 22:15.
+4. Închideți „Jurnal”, dacă e deschis. Viteza ceasului: 1× (meniul „OP” din dreapta sus).
+5. Chiar înainte să începeți să vorbiți apăsați meniul „OP” din dreapta sus → „Resetează demo”. Se golesc incidentele, echipele revin la bază, ceasul revine la 22:15.
 
 ### Mod Live (opțional): camera telefonului
 
@@ -25,7 +25,7 @@ Se pregătește înainte, nu pe scenă.
 
 1. **Același Wi-Fi.** Laptopul și telefonul-cameră trebuie să fie pe același Wi-Fi (merge și hotspotul unui al treilea telefon). La pornire, serverul scrie linkul: `camera telefonului: https://<IP>:8766/camera`.
 2. **Windows.** La prima pornire apare fereastra firewall-ului pentru Python. Bifați „Rețele private” și apăsați „Permite”. Fără asta, telefonul nu ajunge la laptop.
-3. **În aplicație.** Apăsați „Live” în bara de sus. Camerele și incidentele demo dispar, meniul „Incident de test” și prognoza se ascund, iar peste hartă apare un cod QR. Zonele fără cameră apar „fără date”.
+3. **În aplicație.** Apăsați „Live” în comutatorul de sub titlu. Camerele și incidentele demo dispar, „Incident de test” și prognoza se ascund, iar peste hartă apare un card cu un cod QR. Zonele fără cameră apar „fără date”.
 4. **Pe telefonul-cameră.** Scanați codul QR. Browserul avertizează că certificatul nu e sigur; e certificatul local al laptopului.
    - iPhone: „Afișează detaliile” → „vizitează acest site web”.
    - Android: „Avansat” → „Continuă la …”.
@@ -33,7 +33,7 @@ Se pregătește înainte, nu pe scenă.
    - Pentru altă zonă sau altă distanță față de mulțime folosiți „Adaugă cameră”: zona, „Cât cuprinde cadrul” (aproape / mediu / departe) și sursa. Densitatea se calculează din suprafața aleasă.
    - Țineți telefonul orizontal. Pe vertical nu trimite nimic. Merge și cu rotirea ecranului blocată: senzorul vede că telefonul e culcat și îndreaptă imaginea. Pe iPhone, la „Pornește camera” permiteți „Mișcare și orientare”; dacă o refuzați, deblocați rotirea sau apăsați „Trimite vertical”.
    - Puneți telefonul sus și nemișcat (pe un trepied sau sprijinit), cu sala în cadru.
-6. **Verificare.** Camera apare pe hartă cu unghiul de vedere, iar zona ei se colorează după densitate. Click pe ea deschide în dreapta imaginea live, oamenii din cadru, densitatea și turbulența.
+6. **Verificare.** Camera apare pe hartă cu unghiul de vedere, iar zona ei se colorează după densitate. Click pe ea deschide camera pe tot ecranul: imaginea live, oamenii din cadru, densitatea și turbulența.
    - Contrasensul e oprit pe camerele live (dă alarme false când telefonul se mișcă). Pozițiile echipelor sunt simulate.
 7. **Revenire.** Pentru scriptul de mai jos, apăsați înapoi „Demo”. Camera telefonului rămâne conectată, dar nu se afișează și nu dă alerte cât timp sunteți în Demo. Incidentele din Live se anulează la comutare.
 
@@ -50,28 +50,26 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 
 ### 0:20–1:20 · Alerta: căderea (CAM4, Scena 2)
 - Apăsați „Incident de test” → primul „Cădere” (Scena 2). CAM4 e o filmare reală: o fată a leșinat în primul rând și personalul o scoate peste gard. Harta zboară la Scena 2, punctul incidentului pulsează și camera CAM4 se face roșie.
-- În coloana din dreapta se deschide cardul incidentului:
+- În „Alerte live”, în dreapta, se deschide alerta (cardul roșcat):
   - tipul „Cădere”, zona „Scena 2” și camera CAM4;
-  - clipul de 10 s, cu fețe pixelate;
-  - medicul cel mai apropiat, ales automat;
+  - imaginea camerei, cu fețe pixelate; click pe ea o deschide pe tot ecranul;
+  - „Sugestie”: medicul cel mai apropiat, ales automat, cu ETA și timpul câștigat ocolind mulțimea;
   - bara „Așteaptă confirmarea”, cu 45 s și numele echipei următoare.
-- Apăsați „Confirmă alerta”: „operatorul vede clipul și confirmă; dacă e alarmă falsă, apasă «Fals pozitiv» și echipa se întoarce”.
-- Pe hartă, ruta verde merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime. Citiți de pe card ETA-ul și timpul câștigat.
-- Telefonul vibrează. Se vede clipul de 10 s, ETA-ul și traseul. Medicul apasă „Preiau”. Pe hartă echipa pleacă, iar cardul trece la „În drum”.
-- Dacă aveți timp, pe telefon apăsați „AM AJUNS”, apoi „REZOLVAT”. Cardul arată cei 5 pași: Detectat, Alocat, În drum, Ajuns, Rezolvat.
-  - Dacă lipsește timp, apăsați „Închide rezolvat” pe laptop.
-- Deschideți „Jurnal” (jos în panou sau iconița din bara de sus): „detecție → alocare sub o secundă; totul are oră, pentru audit.” Se poate descărca CSV. Închideți panoul.
+- Apăsați „Confirmă”: „operatorul vede clipul și confirmă; dacă e alarmă falsă, apasă «Fals pozitiv» și echipa se întoarce”.
+- Pe hartă, ruta albă merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime. Lângă echipă apare cardul ei de sticlă: cât din drum a parcurs și butonul de telefon.
+- Telefonul vibrează. Se vede clipul de 10 s, ETA-ul și traseul. Medicul apasă „Preiau”. Pe hartă echipa pleacă, iar alerta trece la „În drum”.
+- Dacă aveți timp, pe telefon apăsați „AM AJUNS”, apoi „REZOLVAT”. Alerta arată cei 5 pași: Detectat, Alocat, În drum, Ajuns, Rezolvat.
+  - Dacă lipsește timp, pe laptop: „⋯” din alertă → „Închide rezolvat”.
+- Deschideți „Jurnal” din bara de sus: „detecție → alocare sub o secundă; totul are oră, pentru audit.” Se poate descărca CSV. Închideți-l.
 
 ### 1:20–2:10 · Anticipare (ML): „4seen = vedem înainte”
-- Setați ceasul pe 60× (comutatorul 1× / 20× / 60×, sus, lângă ora festivalului). Graficul magenta arată cazurile medicale prognozate pe 15 minute, pentru următoarea oră.
-  - „Un model LightGBM prezice câte cazuri medicale vor apărea în fiecare zonă în următoarele 15 minute, din densitate, temperatură, timpul până la headliner, alcool vândut prin cashless și alertele camerelor, și spune de ce (etichetele de sub grafic).”
-- Prognoza pornește singură derularea. Zona cu riscul cel mai mare e aleasă automat; alta se alege din lista de sub grafic.
-- Butonul play oprește sau reia derularea; glisorul magenta mută ora.
-  - Harta trece în magenta. Apare banda „Prognoză pentru 22:45 · peste 30 min”.
-  - Zonele se colorează după riscul de atunci. „Vârful apare înainte de headlinerul de la 23:00.”
-  - Apăsați „Acum” (în bandă sau în bara de sus) ca să reveniți la harta live.
-- Sub grafic: motivele, pe un rând („De ce: …”), de exemplu densitate, temperatură, headliner în N min.
-  - Dedesubt, recomandarea: un medic liber, mutat spre Mulțime Main, cu ETA de pe poziția actuală. Medicul de la incident e încă ocupat, deci echipa propusă poate fi alta decât în repetiții.
+- Setați ceasul pe 60× (meniul „OP” din dreapta sus). Cardul „Risc medical” din stânga arată cazurile medicale pe 15 minute în zona cea mai riscantă: linia plină e ce s-a întâmplat, iar dedesubt, „De ce: …”, sunt motivele modelului (oameni în zonă, densitate, temperatură, headliner în N min).
+  - „Un model LightGBM prezice câte cazuri medicale vor apărea în fiecare zonă în următoarele 15 minute, din densitate, temperatură, timpul până la headliner, alcool vândut prin cashless și alertele camerelor, și spune de ce (rândul «De ce»).”
+- Apăsați „Prognoză” în bara de sus (sau „Următoarea oră” în „Risc medical”). Harta derulează singură următoarea oră.
+  - Zonele se colorează în turcoaz după riscul de atunci. În grafic apare prognoza punctată, cu vârful în chihlimbar. „Vârful apare înainte de headlinerul de la 23:00.”
+  - Jos, „Prognoză pe zone” arată fiecare zonă acum și la +15, +30, +45, +60 min. Butonul play/pauză și glisorul de lângă el mută ora.
+  - Apăsați „Acum” (în cardul de jos) sau „Hartă live” ca să reveniți la harta de acum.
+- În dreapta apare grupul „Prognoză”, cu recomandarea: un medic liber, mutat spre zona cu vârful, cu ETA de pe poziția actuală. Medicul de la incident e încă ocupat, deci echipa propusă poate fi alta decât în repetiții.
   - Apăsați „Aprobă”. Apare mesajul că echipa se mută. „Sistemul propune, omul decide.”
 
 ### 2:10–2:40 · Fața scenei și mulțimea (CAM1–CAM3)
@@ -80,7 +78,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - Dacă serverul rulează cu `--caption`: cardul alertei are o linie în ghilimele, „descriere din cadru”. Dacă nu rulează, nu o menționați.
 
 ### Varianta Live (în locul secțiunii 2:10–2:40, doar dacă ați testat-o în sală)
-- Apăsați „Live”. Camerele demo dispar. „Asta e camera unui telefon din sală, acum.” Click pe cameră: oamenii din cadru și densitatea se schimbă când se mișcă lumea.
+- Apăsați „Live”. Camerele demo dispar. „Asta e camera unui telefon din sală, acum.” Click pe cameră: se deschide pe tot ecranul; oamenii din cadru și densitatea se schimbă când se mișcă lumea.
 - Un coleg se întinde pe jos în fața camerei și stă nemișcat peste 3 secunde. Alerta de cădere pornește singură și se trimite cea mai apropiată echipă.
 - Dacă alerta nu vine în 10 secunde, nu așteptați. Apăsați „Demo”, apoi „Incident de test” → „Cădere” și mergeți mai departe (în Live meniul de test nu există).
 
@@ -90,7 +88,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 ## Plan B
 
 - Dacă telefonul nu se conectează: deschideți `/echipa/M1` într-un tab de browser pe laptop, lângă centrul de comandă.
-- Dacă prognoza nu se mișcă: trageți glisorul magenta cu mouse-ul sau apăsați un punct pe grafic.
+- Dacă prognoza nu se mișcă: apăsați play sau trageți glisorul din cardul „Prognoză pe zone”.
 - Dacă telefonul-cameră nu se conectează: verificați același Wi-Fi și firewall-ul (pasul 2 din „Mod Live”), apoi reîncărcați pagina pe telefon. Dacă nici așa nu merge, rămâneți pe Demo.
 - Dacă pică totul: înregistrarea de ecran (faceți una acum, cu Win+Alt+R).
 
@@ -112,4 +110,4 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - „De unde datele pentru ML?” Acum: sintetice, calibrate pe cifre publice și pe literatura medicală de festival; nota modelului e în „Jurnal”. La BP: fișele SAJ/ISU pe oră și zonă, cashless și camerele. Codul de antrenare e același.
 - „Cât costă?” Laptopul nostru duce 4 camere la ~15–18 FPS; un server cu 4 GPU-uri ar duce ~50 (estimare). Se folosesc camerele existente.
 - „Ce aduce față de un dispecerat clasic?” Acolo alerta pleacă de la un om care sună. Aici camera vede, iar sistemul alege echipa și ruta care ocolește mulțimea (Weidmann + Dijkstra), cu prognoză și pre-poziționare.
-- „E software oficial Beach, Please!?” Nu. Culorile urmează paleta BP, dar harta și datele sunt simulate.
+- „E software oficial Beach, Please!?” Nu. Harta e pusă pe terenul real al festivalului, dar amplasarea din interior și datele sunt simulate.

@@ -1,0 +1,13 @@
+# PyTorch cu CUDA: pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0
+torchvision==0.26.0
+ultralytics==8.4.235
+opencv-python==5.1.0.95
+numpy==2.5.4
+fastapi==0.168.0
+uvicorn==0.56.0
+websockets==17.4
+lightgbm==4.7.0
+scikit-learn==1.10.0
+imageio-ffmpeg==0.8.2
+qrcode==8.2

@@ -23,6 +23,8 @@ interface State {
   httpsPort: number | null
   /** câte camere încap pe hartă, per mod (de la server) */
   maxCams: number
+  /** adresa publică (tunel HTTPS), dacă serverul are una: codurile QR merg de oriunde */
+  publicUrl: string | null
   /** demo = clipurile de festival și incidentele de test; live = camerele aduse de voi */
   mode: Mode
   setMode: (m: Mode) => void
@@ -61,6 +63,7 @@ export const useStore = create<State>((set) => ({
   port: 0,
   httpsPort: null,
   maxCams: 6,
+  publicUrl: null,
   mode: "demo",
   setMode: (m) => {
     useStore.setState({ mode: m, camFocus: null, view: "now", fcStep: 0 })
@@ -163,6 +166,7 @@ export async function boot() {
         port: d.port,
         httpsPort: d.https_port ?? null,
         maxCams: d.cfg?.max_cams ?? 6,
+        publicUrl: d.public_url ?? null,
         mode: d.mode ?? "demo",
         coverage: d.coverage ?? {},
         forecastAvailable: d.forecast_available ?? d.risk?.forecast_available ?? true,

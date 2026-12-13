@@ -104,10 +104,11 @@ export function ClockPill() {
   )
 }
 
-/** QR-ul pentru telefonul medicului M1 (aceeași rețea Wi-Fi) */
+/** QR-ul pentru telefonul medicului M1 (aceeași rețea Wi-Fi, sau de oriunde dacă serverul are adresă publică) */
 export function PhoneButton() {
   const lan = useStore((s) => s.lan)
   const port = useStore((s) => s.port)
+  const pub = useStore((s) => s.publicUrl)
   return (
     <Popover>
       <Tooltip>
@@ -125,9 +126,9 @@ export function PhoneButton() {
           <img src="/qr.svg?team=M1" alt="Cod QR pentru telefonul echipei M1" width={176} height={176} className="size-[176px] rounded-[14px] bg-white p-2" />
           <div className="text-[13px] leading-snug">
             <div className="text-ink">Telefonul medicului M1</div>
-            <div className="text-ink-3">Scanați de pe același Wi-Fi</div>
+            <div className="text-ink-3">{pub ? "Scanați de pe orice rețea" : "Scanați de pe același Wi-Fi"}</div>
             <div className="mt-1.5 text-[12px] break-all text-ink-2 tnum">
-              {lan}:{port}/echipa/M1
+              {pub ? pub.replace(/^https:\/\//, "") : `${lan}:${port}`}/echipa/M1
             </div>
           </div>
         </div>

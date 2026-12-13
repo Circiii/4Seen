@@ -28,6 +28,7 @@ export function AddCamera() {
   const lan = useStore((s) => s.lan)
   const httpsPort = useStore((s) => s.httpsPort)
   const port = useStore((s) => s.port)
+  const pub = useStore((s) => s.publicUrl)
   const n = useStore((s) => s.camIds.length)
   const max = useStore((s) => s.maxCams)
   const [src, setSrc] = useState<Src>("phone")
@@ -36,7 +37,8 @@ export function AddCamera() {
   const [busy, setBusy] = useState(false)
   const [area, setArea] = useState<Area>("60")
   const full = n >= max
-  const phoneUrl = httpsPort ? `https://${lan}:${httpsPort}/camera?zone=${zone}&area=${area}` : `http://${lan}:${port}/camera?zone=${zone}&area=${area}`
+  const base = pub ?? (httpsPort ? `https://${lan}:${httpsPort}` : `http://${lan}:${port}`)
+  const phoneUrl = `${base}/camera?zone=${zone}&area=${area}`
 
   async function add(s: string) {
     setBusy(true)
@@ -139,8 +141,14 @@ export function AddCamera() {
                 className="size-[124px] rounded-[10px] bg-white p-1.5"
               />
               <ol className="grid list-inside list-decimal gap-1.5 text-[12.5px] leading-snug text-ink-2 marker:text-ink-3">
-                <li>Scanați codul de pe același Wi-Fi</li>
-                <li>La avertismentul de certificat alegeți „Continuă”</li>
+                {pub ? (
+                  <li>Scanați codul: merge de pe orice rețea, și de pe date mobile</li>
+                ) : (
+                  <>
+                    <li>Scanați codul de pe același Wi-Fi</li>
+                    <li>La avertismentul de certificat alegeți „Continuă”</li>
+                  </>
+                )}
                 <li>„Pornește camera”, telefonul ținut orizontal, spre mulțime</li>
               </ol>
               <div className="col-span-2 text-[11px] break-all text-ink-3 tnum">{phoneUrl}</div>

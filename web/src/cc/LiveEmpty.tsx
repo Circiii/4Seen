@@ -7,6 +7,7 @@ import { DOCK_H, GAP, MAP_PADDING, RAIL_L, RAIL_R } from "@/cc/layout"
 export function LiveEmpty() {
   const lan = useStore((s) => s.lan)
   const httpsPort = useStore((s) => s.httpsPort)
+  const pub = useStore((s) => s.publicUrl)
   return (
     <div
       className="pointer-events-none absolute z-10 grid place-items-center"
@@ -34,10 +35,10 @@ export function LiveEmpty() {
           <p className="mt-2 text-[13px] leading-snug text-ink-2">
             Scanați codul cu telefonul, țineți-l orizontal și îndreptați-l spre mulțime. Pentru altă zonă, laptop sau link: „Adaugă cameră”.
           </p>
-          {httpsPort && (
+          {(pub || httpsPort) && (
             <p className="mt-2 flex items-center gap-1.5 text-[11.5px] break-all text-ink-3 tnum">
               <DeviceMobileCameraIcon className="size-3.5 shrink-0" aria-hidden />
-              https://{lan}:{httpsPort}/camera
+              {pub ?? `https://${lan}:${httpsPort}`}/camera
             </p>
           )}
         </div>

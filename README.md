@@ -118,6 +118,13 @@ Surse:
 - **Link**: live de pe YouTube, cameră IP `rtsp://…` sau o aplicație de cameră IP pe telefon.
 - Maximum 6 camere live pe hartă. Apăsați pe o cameră ca să o deschideți pe tot ecranul, cu datele ei; de acolo o și scoateți.
 
+Link public (telefoane de oriunde, juriu):
+
+- Serverul rămâne pe laptop, cu GPU-ul lui; `./public.sh` (necesită `brew install cloudflared`) deschide un tunel HTTPS Cloudflare către el și scrie adresa în `.public_url`. Codurile QR (camera telefonului, telefonul echipei) folosesc apoi adresa publică: merg de pe orice Wi-Fi sau de pe date mobile, cu certificat adevărat, fără avertisment.
+- Centrul de comandă se deschide pe laptop la `http://localhost:8770`, fără tunel: imaginile camerelor nu mai fac drumul prin internet.
+- Prin tunel telefonul trimite 10 cadre/s în loc de 15, ca Wi-Fi-ul sălii să ducă mai multe telefoane.
+- Am ales tunelul în locul unui server în cloud: modelele (câțiva GB) și GPU-ul sunt deja pe laptop, iar planul gratuit ngrok are 1 GB și 20.000 de cereri pe lună, cât un singur telefon consumă în mai puțin de o oră. Link-ul se schimbă la fiecare pornire și nu are parolă: îl dați doar juriului.
+
 Mai multe telefoane într-o sală:
 
 - Fiecare telefon scanează același cod QR și primește un id scurt (`TEL65`). Dacă două telefoane nimeresc același id, al doilea își alege singur altul: telefonul trimite și o cheie aleatoare a lui (`dev`), așa că nu se mai dau afară unul pe altul.

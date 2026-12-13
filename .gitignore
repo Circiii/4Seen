@@ -14,3 +14,4 @@ captura_*.png
 web/node_modules/
 web/dist/
 models/hf/
+.public_url

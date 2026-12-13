@@ -1030,19 +1030,39 @@ def camera_page():
     return FileResponse(p)
 
 
+PUBLIC_FILE = os.path.join(HERE, ".public_url")
+_PUBLIC = {"mtime": None, "url": None}
+
+
+def public_url():
+    """Adresa publică a serverului (tunel HTTPS, scrisă de public.sh în .public_url), dacă există.
+    Cu ea codurile QR merg de oriunde, cu certificat adevărat; fără ea rămân pe IP-ul din rețeaua locală."""
+    try:
+        m = os.path.getmtime(PUBLIC_FILE)
+    except OSError:
+        _PUBLIC.update(mtime=None, url=None)
+        return None
+    if m != _PUBLIC["mtime"]:
+        with open(PUBLIC_FILE) as fh:
+            u = fh.read().strip().rstrip("/")
+        _PUBLIC.update(mtime=m, url=u if re.fullmatch(r"https://[A-Za-z0-9.-]+", u) else None)
+    return _PUBLIC["url"]
+
+
 @app.get("/qr.svg")
 def qr_svg(team: str = "M1", cam: str | None = None, area: str | None = None):
     import qrcode
     import qrcode.image.svg
+    pub = public_url()
     if cam:  # pagina camerei pentru telefon, direct în zona dată (HTTPS: browserul cere asta pentru cameră)
-        base = f"https://{lan_ip()}:{HTTPS_PORT}" if HTTPS_PORT else f"http://{lan_ip()}:{PORT}"
+        base = pub or (f"https://{lan_ip()}:{HTTPS_PORT}" if HTTPS_PORT else f"http://{lan_ip()}:{PORT}")
         try:
             a = _num(area, 1, 5000, "area") if area not in (None, "") else LIVE_AREA
         except ValueError:
             a = LIVE_AREA
         url = f"{base}/camera?zone={quote(cam)}&area={a:g}"
     else:
-        url = f"http://{lan_ip()}:{PORT}/echipa/{team}"
+        url = f"{pub or f'http://{lan_ip()}:{PORT}'}/echipa/{team}"
     img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=1)
     buf = io.BytesIO()
     img.save(buf)
@@ -1058,7 +1078,7 @@ def api_init():
     return {"graph": graph.export(), "teams": TEAMS, "team_types": TEAM_TYPES,
             "incidents": [public_inc(i) for i in mode_incidents()], "audit": AUDIT[-200:], "log_total": len(AUDIT),
             "risk": RISK, "cam_ids": list(mode_cams()), "cam_rect": CAM_RECT, "lan": lan_ip(), "port": PORT,
-            "https_port": HTTPS_PORT,
+            "https_port": HTTPS_PORT, "public_url": public_url(),
             "cfg": CFG | {"warmup_s": WARMUP_S, "stale_s": STALE_S, "down_s": OPTS["down"]}, **state_msg()}
 
 

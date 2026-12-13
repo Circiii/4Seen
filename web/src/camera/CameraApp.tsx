@@ -4,7 +4,9 @@ import { Wordmark } from "@/components/wordmark"
 
 /** Telefonul ca și cameră: trimite cadre JPEG la laptop, prin Wi-Fi, ~15 pe secundă (WebSocket sau, pe iPhone, HTTPS). */
 
-const FPS = 15
+/** prin rețeaua locală 15 cadre/s; prin internet (tunel) 10, ca Wi-Fi-ul sălii să nu se sufoce cu mai multe telefoane */
+const LOCAL = /^(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)$/.test(location.hostname)
+const FPS = LOCAL ? 15 : 10
 const WIDTH = 720 // detectorul lucrează oricum la 640 px; cadre mai mici = mai puține întârzieri pe Wi-Fi
 const MAX_BUFFER = 200_000 // dacă rețeaua nu ține pasul, sărim cadre în loc să adunăm întârziere
 const CONSTRAINTS: MediaStreamConstraints = {

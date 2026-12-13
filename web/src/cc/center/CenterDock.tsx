@@ -8,7 +8,7 @@ import {
   PlusIcon,
 } from "@phosphor-icons/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { DOCK_H, GAP, RAIL_L, RAIL_R } from "@/cc/layout"
+import { DOCK_H, GAP, RAIL_L, RAIL_R, useTier } from "@/cc/layout"
 import { useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { isFuture } from "@/cc/map/model"
@@ -19,6 +19,16 @@ import { ZoneCard } from "./ZoneCard"
 const LEGEND_H = 40
 
 export function CenterDock() {
+  const compact = useTier() === "compact"
+  if (compact) {
+    // sub hartă, în coloana de carduri; zoom-ul se face cu degetele, deci fără butoanele rotunde
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <Legend />
+        <ZoneCard />
+      </div>
+    )
+  }
   return (
     <div
       className="pointer-events-none absolute z-10 flex flex-col gap-2"
@@ -98,7 +108,7 @@ function Legend() {
   return (
     <ul
       aria-label="Legenda hărții"
-      className="glass-pill pointer-events-auto flex shrink-0 items-center justify-between gap-x-2 overflow-hidden px-3 text-[12px] whitespace-nowrap text-ink"
+      className="glass-pill pointer-events-auto flex shrink-0 items-center justify-between gap-x-2 overflow-hidden px-3 text-[12px] whitespace-nowrap text-ink max-[1099px]:overflow-x-auto max-[1099px]:[scrollbar-width:none]"
       style={{ height: LEGEND_H }}
     >
       <Key swatch={<span className="h-[2.5px] w-5 rounded-full bg-ink" />}>Traseu echipă</Key>

@@ -1,17 +1,22 @@
 import { motion } from "motion/react"
 import { DeviceMobileCameraIcon } from "@phosphor-icons/react"
 import { useStore } from "@/lib/store"
-import { DOCK_H, GAP, MAP_PADDING, RAIL_L, RAIL_R } from "@/cc/layout"
+import { DOCK_H, GAP, MAP_PADDING, RAIL_L, RAIL_R, useTier } from "@/cc/layout"
 
 /** modul Live fără nicio cameră: un singur pas clar, scanarea codului de pe telefon. Card de sticlă în zona centrală */
 export function LiveEmpty() {
   const lan = useStore((s) => s.lan)
   const httpsPort = useStore((s) => s.httpsPort)
   const pub = useStore((s) => s.publicUrl)
+  const compact = useTier() === "compact"
   return (
     <div
       className="pointer-events-none absolute z-10 grid place-items-center"
-      style={{ left: GAP + RAIL_L + GAP, right: GAP + RAIL_R + GAP, top: MAP_PADDING.top, bottom: GAP + DOCK_H + 56 }}
+      style={
+        compact
+          ? { left: 12, right: 12, top: MAP_PADDING.top, bottom: 24 }
+          : { left: GAP + RAIL_L + GAP, right: GAP + RAIL_R + GAP, top: MAP_PADDING.top, bottom: GAP + DOCK_H + 56 }
+      }
     >
       <motion.div
         initial={{ opacity: 0, y: 8 }}

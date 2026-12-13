@@ -75,7 +75,7 @@ export function Journal() {
       <SheetContent
         showCloseButton={false}
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className="glass gap-0 overflow-hidden border-0 p-0 text-ink data-[side=right]:inset-y-4 data-[side=right]:right-4 data-[side=right]:h-auto data-[side=right]:w-[480px] data-[side=right]:border-l-0 data-[side=right]:sm:max-w-[480px]"
+        className="glass gap-0 overflow-hidden border-0 p-0 text-ink data-[side=right]:inset-y-4 data-[side=right]:right-4 data-[side=right]:h-auto data-[side=right]:w-[min(480px,calc(100vw-2rem))] data-[side=right]:border-l-0 data-[side=right]:sm:max-w-[480px]"
       >
         <SheetHeader className="flex-row items-start gap-3 px-5 pt-5 pb-4">
           <div className="min-w-0 flex-1">

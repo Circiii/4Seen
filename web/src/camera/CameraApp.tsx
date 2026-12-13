@@ -365,7 +365,7 @@ export function CameraApp() {
       {phase !== "live" && (
         <main className="flex h-full flex-col overflow-y-auto px-[max(20px,env(safe-area-inset-left))] pt-[max(20px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
           <Wordmark />
-          <div className="mt-auto">
+          <div className="mt-auto w-full md:mx-auto md:max-w-[560px]">
             <h1 className="team-title text-[56px] leading-[0.9] landscape:text-[40px]">Camera pentru 4seen</h1>
             <p className="mt-3 text-[15px] leading-snug text-ink-2">
               Telefonul trimite imaginea la centrul de comandă. Acolo apar oamenii din cadru, densitatea, sensul de mers și alertele.

@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow"
 import AnimatedTabs from "@/components/ui/animated-tabs"
 import { useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { GAP, NAV_H, RAIL_L } from "../layout"
+import { GAP, NAV_H, RAIL_L, useTier } from "../layout"
 import { useUI, type Filter } from "../ui"
 import { RiskCard } from "./RiskCard"
 import { EvacCard } from "../safety/EvacCard"
@@ -13,13 +13,20 @@ import { camAlerts, camTone, DOT, TEAM_OF, teamTone, type Tone } from "./status"
 
 /** coloana stângă: filtrul, starea echipelor sau a camerelor, riscul medical și ce trebuie urmărit întâi */
 export function LeftRail() {
+  const compact = useTier() === "compact"
   return (
     <aside
-      className="pointer-events-none absolute z-20 flex flex-col"
-      style={{ top: NAV_H, left: GAP, bottom: GAP, width: RAIL_L }}
+      className={compact ? "flex min-w-0 flex-col" : "pointer-events-none absolute z-20 flex flex-col"}
+      style={compact ? undefined : { top: NAV_H, left: GAP, bottom: GAP, width: RAIL_L }}
       aria-label="Echipe, camere și risc"
     >
-      <div className="pointer-events-auto -mx-2 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-2 pb-1 [scrollbar-width:none]">
+      <div
+        className={
+          compact
+            ? "flex flex-col gap-2.5"
+            : "pointer-events-auto -mx-2 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-2 pb-1 [scrollbar-width:none]"
+        }
+      >
         <Rise i={0}>
           <FilterPills />
         </Rise>

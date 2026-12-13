@@ -13,14 +13,18 @@ import { BellButton, ClockPill, OperatorMenu, PhoneButton } from "./tools"
 export function TopNav() {
   return (
     <header
-      className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-5"
-      style={{ height: NAV_H, paddingLeft: GAP + 4, paddingRight: GAP }}
+      className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-5 max-[1099px]:flex-wrap max-[1099px]:gap-x-3 max-[1099px]:gap-y-1.5 max-[1099px]:pt-3"
+      style={{ minHeight: NAV_H, paddingLeft: GAP + 4, paddingRight: GAP }}
     >
       <Brand />
       <Nav />
-      <div className="pointer-events-auto ml-auto flex items-center gap-2">
-        <ClockPill />
-        <PhoneButton />
+      <div className="pointer-events-auto ml-auto flex items-center gap-2 max-[1099px]:order-2">
+        <span className="contents max-sm:hidden">
+          <ClockPill />
+        </span>
+        <span className="contents max-sm:hidden">
+          <PhoneButton />
+        </span>
         <BellButton />
         <OperatorMenu />
       </div>
@@ -80,7 +84,10 @@ function Nav() {
   }
 
   return (
-    <nav className="pointer-events-auto min-w-0" aria-label="Navigare">
+    <nav
+      className="pointer-events-auto min-w-0 max-[1099px]:order-3 max-[1099px]:-mx-1 max-[1099px]:basis-full max-[1099px]:overflow-x-auto max-[1099px]:px-1 max-[1099px]:[scrollbar-width:none]"
+      aria-label="Navigare"
+    >
       <AnimatedTabs<NavTab> variant="bare" aria-label="Secțiuni" activeTab={active} onChange={go} tabs={tabs} tabClassName="h-9 px-[18px] text-[14px] font-normal" layoutId="top-nav" />
     </nav>
   )

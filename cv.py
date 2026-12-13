@@ -217,6 +217,41 @@ def open_capture(src):
     return cv2.VideoCapture(src)
 
 
+X_HOLD_S = 1.5  # brațele în X ținute atâtea secunde = semnal de ajutor
+X_COOLDOWN_S = 30.0
+
+
+def _seg_cross(p1, p2, q1, q2):
+    """Segmentele p1-p2 și q1-q2 se intersectează (puncte (x, y))."""
+    def side(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    return side(p1, p2, q1) * side(p1, p2, q2) < 0 and side(q1, q2, p1) * side(q1, q2, p2) < 0
+
+
+def arms_x(kp, box, H, c_min=0.4):
+    """Brațele încrucișate în X deasupra capului (semnalul de ajutor / „stop” de la concerte): ambele încheieturi
+    peste nas, antebrațele (cot → încheietură) se intersectează, coatele rămân fiecare pe partea lui.
+    Doar persoane destul de mari în cadru și cu fața spre cameră (umeri depărtați): departe, punctele sunt zgomot."""
+    if kp is None or len(kp) < 11 or box is None:
+        return False
+    if any(kp[j][2] < c_min for j in (0, 5, 6, 7, 8, 9, 10)):
+        return False
+    x1, y1, x2, y2 = box
+    bh = y2 - y1
+    if bh < 0.12 * H:
+        return False
+    nose, ls, rs, le, re, lw, rw = (kp[j][:2] for j in (0, 5, 6, 7, 8, 9, 10))
+    sw = ls[0] - rs[0]  # pozitiv când persoana e cu fața spre cameră
+    if abs(sw) < 0.12 * bh:
+        return False
+    if not (lw[1] < nose[1] and rw[1] < nose[1]):
+        return False
+    s = 1.0 if sw > 0 else -1.0
+    if (le[0] - re[0]) * s <= 0:  # coatele inversate: nu e X, e altă poză / punctele încurcate
+        return False
+    return (lw[0] - rw[0]) * s < 0 and _seg_cross(le, lw, re, rw)
+
+
 class Track:
     def __init__(self, tid):
         self.id = tid
@@ -238,6 +273,8 @@ class Track:
         self.conf = 0.0  # încrederea detectorului în persoană (medie în timp)
         self.state = "ok"
         self.label = ""
+        self.x_since = None  # de când ține brațele în X
+        self.x_last = 0.0
 
 
 class Camera(threading.Thread):
@@ -282,6 +319,7 @@ class Camera(threading.Thread):
         self.turb_base = None
         self.turb_hot = 0.0
         self.turb_alert_t = 0.0
+        self.x_alert_t = 0.0  # ultimul semnal de ajutor (brațe în X)
         self.turb_seen_t = 0.0  # ultima clipă cu mulțimea agitată (turb_hot > 1 s), chiar fără alertă
         self.turb_sens = 3.0
         self.turb_ref = 2.0  # nivel absolut „mulțime normală” (presiune normalizată la înălțimea persoanelor)
@@ -674,6 +712,7 @@ class Camera(threading.Thread):
             cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
             tr.cent.append((now, cx, cy))
             tr.wrists.append((now, [tuple(kp[j]) for j in (9, 10, 15, 16)]))
+            self._help_sign(tr, kp, (x1, y1, x2, y2), W, H, now)
             if kp[5][2] > 0.35 or kp[6][2] > 0.35:
                 shy = np.mean([kp[j][1] for j in (5, 6) if kp[j][2] > 0.35])
                 tr.sh_rel.append((now, (y2 - shy) / max(x2 - x1, y2 - y1, 1.0)))
@@ -991,6 +1030,20 @@ class Camera(threading.Thread):
             finally:
                 self.vp_busy = False
         threading.Thread(target=work, daemon=True).start()
+
+    def _help_sign(self, tr, kp, box, W, H, now):
+        """Semnal de ajutor: brațe în X deasupra capului ținute X_HOLD_S (o pauză de un cadru e iertată)."""
+        if arms_x(kp, box, H):
+            tr.x_last = now
+            if tr.x_since is None:
+                tr.x_since = now
+            elif now - tr.x_since >= X_HOLD_S and now - self.x_alert_t > X_COOLDOWN_S and self._armed(now):
+                self.x_alert_t = now
+                x1, y1, x2, y2 = box
+                self._emit("AJUTOR", "start", (x1 + x2) / 2 / W, (y1 + y2) / 2 / H,
+                           "brațe în X deasupra capului (semnal de ajutor)", [tr.id], 0.9)
+        elif tr.x_since is not None and now - tr.x_last > 0.5:
+            tr.x_since = None
 
     def _flow_raw(self):
         """Fluxul între ultimele două cadre brute (luate la primire, la ~1/RAW_FPS s unul de altul), nu între două

@@ -1,8 +1,7 @@
-// Solul festivalului, desenat SUB suprapunerile hărții (zone, căldura mulțimii, rute): incinta puțin mai
-// închisă decât satelitul, aleile din pământ bătătorit și drumul tehnic asfaltat, pe muchiile grafului.
+// Aleile rețelei pe care se calculează rutele echipelor, desenate SUB suprapunerile hărții (zone, căldura
+// mulțimii, rute): pământ bătătorit pe aleile publicului, asfalt cu marcaj pe drumul tehnic.
 import * as THREE from "three"
 import type { Graph, Pt } from "@/lib/types"
-import { FENCE } from "../geo"
 import { g2l } from "./coords"
 
 function strip(a: Pt, b: Pt, w: number, out: { pos: number[]; uv: number[]; idx: number[] }, len0: number) {
@@ -46,45 +45,6 @@ function pathMaterial(hex: number, opacity: number, dashed: boolean) {
 
 export function makeGround(g: Graph) {
   const group = new THREE.Group()
-  // incinta: un văl închis peste satelit, cu marginea moale
-  const [x0, z0] = g2l(FENCE.x0, FENCE.y0)
-  void x0
-  void z0
-  const corners: Pt[] = [
-    [FENCE.x0, FENCE.y0],
-    [FENCE.x1, FENCE.y0],
-    [FENCE.x1, FENCE.y1],
-    [FENCE.x0, FENCE.y1],
-  ]
-  const pos: number[] = []
-  for (const c of corners) {
-    const [x, z] = g2l(c[0], c[1])
-    pos.push(x, 0, z)
-  }
-  const vg = new THREE.BufferGeometry()
-  vg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  vg.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2))
-  vg.setIndex([0, 1, 2, 0, 2, 3])
-  const veil = new THREE.Mesh(
-    vg,
-    new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-      side: THREE.DoubleSide,
-      vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-      fragmentShader: /* glsl */ `varying vec2 vUv;
-        void main(){
-          vec2 e = min(vUv, 1. - vUv);
-          float a = .42 * smoothstep(0., .03, min(e.x, e.y));
-          gl_FragColor = vec4(vec3(.035, .04, .038), a);
-          #include <colorspace_fragment>
-        }`,
-    })
-  )
-  veil.renderOrder = 0
-  group.add(veil)
-
   const crowd = { pos: [] as number[], uv: [] as number[], idx: [] as number[] }
   const svc = { pos: [] as number[], uv: [] as number[], idx: [] as number[] }
   for (const e of g.edges) {

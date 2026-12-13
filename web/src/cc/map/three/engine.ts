@@ -6,15 +6,17 @@ import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from "maplibre-gl"
 import type { Graph, Pt } from "@/lib/types"
-import { FENCE, SEA_RING } from "../geo"
+import { SEA_RING } from "../geo"
 import type { RouteLine } from "../model"
-import { fromLngLat, g2l, inPoly, MPU, ORIGIN } from "./coords"
+import { fromLngLat, g2l, inPoly, l2g, MPU, ORIGIN, UNIT_M } from "./coords"
 import { makeCrowd } from "./crowd"
-import { makeFestival, type Shared } from "./festival"
 import { makeGround } from "./ground"
 import { MOON } from "./look"
+import { BP_ORIGIN, CAMPING_POLYS, VENUE_POLY, WRECK_POLY } from "./incinta"
+import { makeBP } from "./bp"
 import { makeRoutes } from "./routes"
-import { makeBuildings, makeSea, makeTrees } from "./world"
+import { hotSpots, stageInfos, type Obstacle, type Shared } from "./site"
+import { makeBuildings, makeSea, makeTrees, makeWreck } from "./world"
 
 export interface Engine {
   ground: CustomLayerInterface
@@ -74,7 +76,7 @@ function premultiplyAdditive(root: THREE.Object3D) {
 }
 
 export function createEngine(map: MlMap, graph: Graph): Engine {
-  const shared: Shared = { uTime: { value: 0 }, uBeat: { value: 0 }, uCam: { value: new THREE.Vector3(0, 400, 400) } }
+  const shared: Shared = { uTime: { value: 0 }, uBeat: { value: 0 }, uDrop: { value: 0 }, uCam: { value: new THREE.Vector3(0, 400, 400) } }
   const camera = new THREE.Camera()
   const groundScene = new THREE.Scene()
   const scene = new THREE.Scene()
@@ -87,16 +89,25 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
   moon.position.copy(MOON).multiplyScalar(500)
   scene.add(moon, moon.target)
 
-  // ce nu are voie să stea în incintă sau în mare (clădirile și copacii OSM)
-  const pad = 14
-  const fence: Pt[] = [
-    g2l(FENCE.x0 - pad, FENCE.y0 - pad),
-    g2l(FENCE.x1 + pad, FENCE.y0 - pad),
-    g2l(FENCE.x1 + pad, FENCE.y1 + pad),
-    g2l(FENCE.x0 - pad, FENCE.y1 + pad),
-  ]
+  // replica festivalului e în metri echirectangulari în jurul punctului 43,9643 N / 28,6431 E; aici trecem în metrii scenei
+  const [bx, bz] = fromLngLat(BP_ORIGIN.lon, BP_ORIGIN.lat)
+  // (metrul de longitudine al replicii: 111320·cos φ; al scenei: 111195·cos φ, la o latitudine practic egală)
+  const KX = 111195.08 / 111320
+  const KZ = 111195.08 / 110574
+  const toBP = (x: number, z: number): Pt => [(x - bx) / KX, (z - bz) / KZ]
+
+  // ce nu are voie să stea în incintă, în camping, sub zonele serverului sau în mare (clădirile și copacii OSM)
+  const zonePolys = Object.values(graph.zones).map((zn) => zn.poly.map(([x, y]) => g2l(x, y)))
   const seaRing = SEA_RING.map(([lon, lat]) => fromLngLat(lon, lat))
-  const avoid = (x: number, z: number) => inPoly(x, z, fence) || inPoly(x, z, seaRing)
+  const avoid = (x: number, z: number) => {
+    const [px, pz] = toBP(x, z)
+    return (
+      inPoly(px, pz, VENUE_POLY) ||
+      CAMPING_POLYS.some((c) => inPoly(px, pz, c)) ||
+      zonePolys.some((zp) => inPoly(x, z, zp)) ||
+      inPoly(x, z, seaRing)
+    )
+  }
 
   // ---- solul ----
   const ground = makeGround(graph)
@@ -107,11 +118,32 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
   // ---- deasupra ----
   const city = makeBuildings(avoid)
   const trees = makeTrees(avoid)
-  const fest = makeFestival(graph, shared)
-  bake(fest.group)
-  const crowd = makeCrowd(graph, shared, fest.obstacles, fest.stages)
+  // festivalul real, la coordonatele lui: scenele, magazinele, barurile, roata, campingul, parcarea
+  const bp = makeBP(shared)
+  for (const grp of [bp.ground, bp.top]) {
+    grp.position.set(bx, 0, bz)
+    grp.scale.set(KX, 1, KZ)
+    grp.updateMatrix()
+  }
+  bp.ground.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined
+    if (m && !Array.isArray(m)) {
+      m.depthTest = false
+      m.depthWrite = false
+    }
+  })
+  groundScene.add(bp.ground)
+  premultiplyAdditive(groundScene)
+  bake(bp.top)
+  // structurile festivalului țin mulțimea departe (în unitățile grafului)
+  const obstacles: Obstacle[] = bp.footprints.map(([x, z, r]) => {
+    const [gx, gy] = l2g(bx + x * KX, bz + z * KZ)
+    return { x: gx, y: gy, r: r / UNIT_M }
+  })
+  const crowd = makeCrowd(graph, shared, obstacles, stageInfos(graph), hotSpots(graph))
   const routes = makeRoutes(shared)
-  scene.add(city.mesh, trees, fest.group, crowd.mesh, routes.group)
+  const wreck = makeWreck(WRECK_POLY.map(([x, z]): Pt => [bx + x * KX, bz + z * KZ]))
+  scene.add(city.mesh, trees, wreck, bp.top, crowd.mesh, routes.group)
   premultiplyAdditive(scene)
   groundScene.updateMatrixWorld(true)
 
@@ -174,7 +206,8 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
       for (const m of sea.mats) m.uniforms.uTime.value = t
       // spectacolul: 126 BPM, câte 8 măsuri pe fiecare „look”; la 24 de măsuri, 8 sunt drop (lasere, strobe, CO₂, artificii)
       const bar = Math.floor((t * 126) / 60 / 4)
-      fest.update({ t, beat: shared.uBeat.value, bar, drop: bar % 24 >= 16 ? 1 : 0 })
+      shared.uDrop.value = bar % 24 >= 16 ? 1 : 0
+      bp.update(t, shared.uBeat.value, bar, shared.uDrop.value)
       routes.update(t, dt)
       crowd.mesh.visible = crowdOn
       project(opts)

@@ -285,3 +285,79 @@ export function makeSea() {
   g.add(sea, foam)
   return { group: g, mats: [seaMat, foamMat] }
 }
+
+/**
+ * Epava Evangelia, reperul Costineștiului: carena ruginită, înclinată și pe jumătate în apă,
+ * cu suprastructura prăbușită spre pupă. Construită pe conturul OSM (metri locali).
+ */
+export function makeWreck(poly: Pt[]) {
+  const g = new THREE.Group()
+  if (poly.length < 3) return g
+  // axa lungă: perechea de vârfuri cele mai depărtate
+  let a = poly[0]
+  let b = poly[1]
+  let best = 0
+  for (const p of poly)
+    for (const q of poly) {
+      const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2
+      if (d > best) {
+        best = d
+        a = p
+        b = q
+      }
+    }
+  const L = Math.sqrt(best)
+  const cx = (a[0] + b[0]) / 2
+  const cz = (a[1] + b[1]) / 2
+  const yaw = Math.atan2(b[0] - a[0], b[1] - a[1])
+  // lățimea: cât se întinde conturul perpendicular pe axă
+  const ux = (b[0] - a[0]) / L
+  const uz = (b[1] - a[1]) / L
+  let W = 0
+  for (const p of poly) W = Math.max(W, Math.abs((p[0] - cx) * uz - (p[1] - cz) * ux) * 2)
+  W = Math.max(8, Math.min(W, L * 0.2))
+  const rust = new THREE.MeshLambertMaterial({ color: 0x5a3426 })
+  const dark = new THREE.MeshLambertMaterial({ color: 0x2b211c })
+  const pale = new THREE.MeshLambertMaterial({ color: 0x7b6a5c })
+  // carena: profil de navă extrudat pe lungime, cu prova ascuțită
+  const shape = new THREE.Shape()
+  shape.moveTo(-L / 2, -W / 2)
+  shape.lineTo(L / 2 - W * 0.9, -W / 2)
+  shape.quadraticCurveTo(L / 2, -W * 0.1, L / 2 + W * 0.2, 0)
+  shape.quadraticCurveTo(L / 2, W * 0.1, L / 2 - W * 0.9, W / 2)
+  shape.lineTo(-L / 2, W / 2)
+  shape.lineTo(-L / 2, -W / 2)
+  const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 7, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -2.2, 0), rust)
+  const ship = new THREE.Group()
+  ship.add(hull)
+  // puntea și suprastructura de la pupă, ruptă și înclinată
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(L * 0.86, 0.4, W * 0.84), dark)
+  deck.position.set(-L * 0.02, 4.9, 0)
+  ship.add(deck)
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(L * 0.16, 7, W * 0.7), pale)
+  bridge.position.set(-L * 0.34, 8.2, 0)
+  bridge.rotation.z = 0.12
+  ship.add(bridge)
+  const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.7, 7, 10), dark)
+  stack.position.set(-L * 0.24, 10.5, 0)
+  stack.rotation.z = -0.25
+  ship.add(stack)
+  for (const k of [-0.05, 0.22]) {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 13, 6), dark)
+    mast.position.set(L * k, 11, 0)
+    mast.rotation.z = 0.18
+    ship.add(mast)
+  }
+  // înclinată spre larg, cu prova puțin ridicată
+  ship.rotation.set(0.11, 0, 0.035)
+  ship.rotation.order = "YXZ"
+  ship.rotation.y = yaw - Math.PI / 2
+  ship.position.set(cx, 0, cz)
+  g.add(ship)
+  g.traverse((o) => {
+    o.frustumCulled = false
+    o.updateMatrix()
+    o.matrixAutoUpdate = false
+  })
+  return g
+}

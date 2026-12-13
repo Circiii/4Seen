@@ -1,0 +1,287 @@
+// Lumea din jurul festivalului, noaptea: clădirile reale din Costinești (OpenStreetMap) ridicate în 3D,
+// cu ferestre aprinse, copacii din parcuri și păduri, sclipirea lunii pe mare și spuma de la mal.
+import * as THREE from "three"
+import type { Pt } from "@/lib/types"
+import { SEA_RING } from "../geo"
+import { fromLngLat, inPoly, rng } from "./coords"
+import { MOON } from "./look"
+import OSM from "./osm.json"
+
+type Osm = { origin: [number, number]; kx: number; kz: number; buildings: number[][]; green: number[][] }
+const D = OSM as unknown as Osm
+
+/** metrii locali ai extrasului OSM (origine proprie) → metrii scenei */
+function osmPt(x: number, z: number): Pt {
+  const [lat0, lon0] = D.origin
+  return fromLngLat(lon0 + x / D.kx, lat0 - z / D.kz)
+}
+
+// ---------- clădirile ----------
+const WALLS = [0x2a2b30, 0x2e2c2b, 0x26282c, 0x302e31, 0x2b2d2a, 0x343236]
+const ROOFS = [0x1d1e21, 0x221f1e, 0x1b1d20, 0x262325]
+
+function buildingMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 color; attribute vec3 aWin; attribute float aSeed;
+      varying vec3 vCol; varying vec3 vWin; varying float vSeed;
+      void main(){ vCol = color; vWin = aWin; vSeed = aSeed; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; varying vec3 vCol; varying vec3 vWin; varying float vSeed;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main(){
+        vec3 c = vCol;
+        if (vWin.z > .5) {
+          // ferestre: o grilă de 3,2 × 2,9 m; ~30% aprinse, cald; parterul are vitrine mai late
+          vec2 cell = vec2(vWin.x / 3.2, (vWin.y - .4) / 2.9);
+          vec2 f = fract(cell), id = floor(cell);
+          float ground = step(cell.y, 1.);
+          float win = step(.24 - ground * .14, f.x) * step(f.x, .76 + ground * .14) * step(.28, f.y) * step(f.y, .8) * step(0., cell.y);
+          float r = h(id + vSeed * 17.3);
+          float lit = step(.7, r) * (.85 + .15 * sin(uTime * (.2 + r) + r * 40.));
+          vec3 warm = mix(vec3(1., .66, .32), vec3(.98, .86, .66), h(id + 3.7));
+          c = mix(c, c * .5 + vec3(.012, .016, .024), win);
+          c += win * lit * warm * .9;
+          // lumina străzii pe soclu
+          c += vec3(.16, .1, .04) * exp(-vWin.y * 1.4) * .5;
+        }
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  })
+}
+
+export function makeBuildings(avoid: (x: number, z: number) => boolean) {
+  const pos: number[] = []
+  const col: number[] = []
+  const win: number[] = []
+  const seed: number[] = []
+  const idx: number[] = []
+  const shade = new THREE.Color()
+  const r = rng(11)
+  let v = 0
+  for (const b of D.buildings) {
+    const h = Math.max(3.2, Math.min(40, b[0] || 6))
+    const ring: Pt[] = []
+    for (let i = 1; i + 1 < b.length; i += 2) ring.push(osmPt(b[i], b[i + 1]))
+    if (ring.length > 3 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop()
+    if (ring.length < 3) continue
+    const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length
+    const cz = ring.reduce((a, p) => a + p[1], 0) / ring.length
+    if (avoid(cx, cz)) continue
+    // sensul inelului: vrem normalele pereților spre exterior
+    let area = 0
+    for (let i = 0; i < ring.length; i++) {
+      const [x1, z1] = ring[i]
+      const [x2, z2] = ring[(i + 1) % ring.length]
+      area += x1 * z2 - x2 * z1
+    }
+    const cw = area > 0
+    const s = r()
+    const wall = new THREE.Color(WALLS[Math.floor(s * WALLS.length)])
+    const roof = new THREE.Color(ROOFS[Math.floor(r() * ROOFS.length)])
+    let u = 0
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]
+      const c = ring[(i + 1) % ring.length]
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1])
+      if (len < 0.2) continue
+      // normala exterioară în planul xz
+      let nx = (c[1] - a[1]) / len
+      let nz = -(c[0] - a[0]) / len
+      if (!cw) {
+        nx = -nx
+        nz = -nz
+      }
+      const lit = 0.42 + 0.75 * Math.max(0, nx * MOON.x + nz * MOON.z) + 0.08 * Math.max(0, -nz)
+      shade.copy(wall).multiplyScalar(lit)
+      pos.push(a[0], 0, a[1], c[0], 0, c[1], c[0], h, c[1], a[0], h, a[1])
+      for (let k = 0; k < 4; k++) col.push(shade.r, shade.g, shade.b)
+      win.push(u, 0, 1, u + len, 0, 1, u + len, h, 1, u, h, 1)
+      seed.push(s, s, s, s)
+      if (cw) idx.push(v, v + 2, v + 1, v, v + 3, v + 2)
+      else idx.push(v, v + 1, v + 2, v, v + 2, v + 3)
+      v += 4
+      u += len
+    }
+    // acoperișul: plat, luminat de lună de sus
+    const tri = THREE.ShapeUtils.triangulateShape(
+      ring.map((p) => new THREE.Vector2(p[0], p[1])),
+      []
+    )
+    shade.copy(roof).multiplyScalar(0.55 + 0.6 * MOON.y)
+    const base = v
+    for (const p of ring) {
+      pos.push(p[0], h, p[1])
+      col.push(shade.r, shade.g, shade.b)
+      win.push(0, 0, 0)
+      seed.push(s)
+      v++
+    }
+    for (const t of tri) {
+      // triunghiurile acoperișului cu fața în sus
+      const [i0, i1, i2] = t
+      const ax = ring[i1][0] - ring[i0][0]
+      const az = ring[i1][1] - ring[i0][1]
+      const bx = ring[i2][0] - ring[i0][0]
+      const bz = ring[i2][1] - ring[i0][1]
+      const up = az * bx - ax * bz > 0
+      if (up) idx.push(base + i0, base + i1, base + i2)
+      else idx.push(base + i0, base + i2, base + i1)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute("aWin", new THREE.Float32BufferAttribute(win, 3))
+  g.setAttribute("aSeed", new THREE.Float32BufferAttribute(seed, 1))
+  g.setIndex(idx)
+  g.computeBoundingSphere()
+  const mat = buildingMaterial()
+  const mesh = new THREE.Mesh(g, mat)
+  mesh.matrixAutoUpdate = false
+  return { mesh, mat }
+}
+
+// ---------- copacii ----------
+export function makeTrees(avoid: (x: number, z: number) => boolean, extra: Pt[] = []) {
+  const r = rng(23)
+  const pts: [number, number, number][] = []
+  for (const flat of D.green) {
+    const poly: Pt[] = []
+    for (let i = 0; i + 1 < flat.length; i += 2) poly.push(osmPt(flat[i], flat[i + 1]))
+    const xs = poly.map((p) => p[0])
+    const zs = poly.map((p) => p[1])
+    const x0 = Math.min(...xs)
+    const x1 = Math.max(...xs)
+    const z0 = Math.min(...zs)
+    const z1 = Math.max(...zs)
+    const step = 9
+    for (let z = z0; z < z1; z += step)
+      for (let x = x0; x < x1; x += step) {
+        const px = x + (r() - 0.5) * step * 0.9
+        const pz = z + (r() - 0.5) * step * 0.9
+        if (!inPoly(px, pz, poly) || avoid(px, pz)) continue
+        if (pts.length > 2600) break
+        pts.push([px, pz, 0.7 + r() * 0.7])
+      }
+  }
+  for (const [x, z] of extra) pts.push([x, z, 0.8 + r() * 0.5])
+  const crown = new THREE.IcosahedronGeometry(1, 0).scale(2.4, 2.9, 2.4).translate(0, 5.2, 0)
+  const trunk = new THREE.CylinderGeometry(0.22, 0.3, 3, 5).translate(0, 1.5, 0)
+  const mk = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, pts.length))
+    const M = new THREE.Matrix4()
+    const q = new THREE.Quaternion()
+    const c = new THREE.Color()
+    pts.forEach(([x, z, s], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (x * 13.1 + z * 7.7) % 6.28)
+      M.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s * (0.9 + ((x * 3.3) % 0.3)), s))
+      m.setMatrixAt(i, M)
+      c.setHSL(0.3 + (Math.abs(x * 0.37) % 0.06), 0.14, 0.075 + (Math.abs(z * 0.71) % 0.04))
+      m.setColorAt(i, c)
+    })
+    m.count = pts.length
+    m.frustumCulled = false
+    return m
+  }
+  const g = new THREE.Group()
+  g.add(mk(crown, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })))
+  g.add(mk(trunk, new THREE.MeshLambertMaterial({ color: 0x2a2421 })))
+  return g
+}
+
+// ---------- marea: sclipirea lunii și spuma de la mal ----------
+export function makeSea() {
+  const coast = SEA_RING.slice(0, SEA_RING.length - 3).map(([lon, lat]) => fromLngLat(lon, lat))
+  const ring = SEA_RING.slice(0, SEA_RING.length - 1).map(([lon, lat]) => fromLngLat(lon, lat))
+  const shape = new THREE.Shape(ring.map((p) => new THREE.Vector2(p[0], p[1])))
+  const geo = new THREE.ShapeGeometry(shape)
+  // ShapeGeometry e în planul xy; îl culcăm pe xz (y al formei devine z)
+  const p = geo.attributes.position
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i), 0.02, p.getY(i))
+  geo.computeBoundingSphere()
+  const seaMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: /* glsl */ `uniform float uTime; varying vec2 vP;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+      void main(){
+        // valuri lungi dinspre larg și sclipiri mici care apar și se sting
+        vec2 q = vP * .045 + vec2(uTime * .05, -uTime * .02);
+        float w = n(q) * .6 + n(q * 2.7 + 3.1) * .4;
+        float sp = smoothstep(.86, 1., n(vP * .32 + vec2(uTime * .6, uTime * .25))) * smoothstep(.45, .75, w);
+        float band = .5 + .5 * sin(vP.x * .012 - vP.y * .02 + uTime * .3);
+        float a = sp * (.35 + .65 * band) * .55 + w * .03;
+        gl_FragColor = vec4(vec3(.78, .84, .9) * a, a);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const sea = new THREE.Mesh(geo, seaMat)
+  sea.renderOrder = -10
+  sea.frustumCulled = false
+
+  // spuma: o panglică de 10 m spre larg, de-a lungul țărmului, care respiră
+  const fp: number[] = []
+  const fu: number[] = []
+  const fi: number[] = []
+  let s = 0
+  for (let i = 0; i < coast.length; i++) {
+    const a = coast[Math.max(0, i - 1)]
+    const b = coast[Math.min(coast.length - 1, i + 1)]
+    const dx = b[0] - a[0]
+    const dz = b[1] - a[1]
+    const L = Math.hypot(dx, dz) || 1
+    // marea e la est de țărm: normala spre larg are x pozitiv
+    let nx = dz / L
+    let nz = -dx / L
+    if (nx < 0) {
+      nx = -nx
+      nz = -nz
+    }
+    if (i > 0) s += Math.hypot(coast[i][0] - coast[i - 1][0], coast[i][1] - coast[i - 1][1])
+    const [x, z] = coast[i]
+    fp.push(x - nx * 1.5, 0.03, z - nz * 1.5, x + nx * 16, 0.03, z + nz * 16)
+    fu.push(s, 0, s, 1)
+    if (i > 0) {
+      const k = i * 2
+      fi.push(k - 2, k - 1, k, k - 1, k + 1, k)
+    }
+  }
+  const fg = new THREE.BufferGeometry()
+  fg.setAttribute("position", new THREE.Float32BufferAttribute(fp, 3))
+  fg.setAttribute("uv", new THREE.Float32BufferAttribute(fu, 2))
+  fg.setIndex(fi)
+  const foamMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: /* glsl */ `uniform float uTime; varying vec2 vUv;
+      void main(){
+        float t = uTime * .22 + sin(vUv.x * .013) * 1.7;
+        float wave = fract(t);
+        float edge = 1. - smoothstep(0., .08, abs(vUv.y - wave * .85));
+        float shore = 1. - smoothstep(0., .25, vUv.y);
+        float brk = .55 + .45 * sin(vUv.x * .09 + uTime * .7) * sin(vUv.x * .031 - uTime * .4);
+        float a = (edge * (1. - wave) * .5 + shore * .22) * brk;
+        gl_FragColor = vec4(vec3(.85, .9, .95) * a, a);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const foam = new THREE.Mesh(fg, foamMat)
+  foam.renderOrder = -9
+  foam.frustumCulled = false
+  const g = new THREE.Group()
+  g.add(sea, foam)
+  return { group: g, mats: [seaMat, foamMat] }
+}

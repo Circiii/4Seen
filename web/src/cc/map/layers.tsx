@@ -6,7 +6,7 @@ import type { ExpressionSpecification } from "maplibre-gl"
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geojson"
 import { useStore } from "@/lib/store"
 import { useNow } from "@/lib/hooks"
-import { camGeometry, cone, crowdPoints, FENCE, ll, rectPoly, ring } from "./geo"
+import { camGeometry, cone, crowdPoints, FENCE, ll, rectPoly, ring, VENUE } from "./geo"
 import { activeIncident, alertCams, camKeyOf, isFuture, parseCamKey, routeLines, zoneRisk } from "./model"
 import { useMapUi } from "./mapStore"
 import { palette, rgba } from "./palette"
@@ -299,6 +299,8 @@ export function RouteLayers() {
   const teams = useStore((s) => s.teams)
   const incidents = useStore((s) => s.incidents)
   const focus = useStore((s) => s.focus)
+  // în 3D rutele se desenează ca panglici de lumină (Layer3D); aici rămâne doar raza de intervenție
+  const flat = !useMapUi((s) => s.is3d)
   const p = palette()
 
   const active = activeIncident(incidents, focus)
@@ -327,7 +329,7 @@ export function RouteLayers() {
   const ay = active?.y ?? null
   const radius = useMemo(() => {
     if (ax == null || ay == null) return fc<LineString>([])
-    const R = 30 / 0.72
+    const R = 30 / VENUE.metersPerUnit
     const pts = Array.from({ length: 49 }, (_, k) => ll([ax + R * Math.cos((k / 48) * 2 * Math.PI), ay + R * Math.sin((k / 48) * 2 * Math.PI)]))
     return fc<LineString>([{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pts } }])
   }, [ax, ay])
@@ -349,7 +351,7 @@ export function RouteLayers() {
           type="line"
           beforeId={SLOT.routes}
           filter={["==", kind, "go"]}
-          layout={{ "line-cap": "round", "line-join": "round" }}
+          layout={{ "line-cap": "round", "line-join": "round", visibility: vis(flat) }}
           paint={{ "line-color": rgba(p.bg), "line-opacity": 0.55, "line-width": 8, "line-blur": 3 }}
         />
         <Layer
@@ -357,7 +359,7 @@ export function RouteLayers() {
           type="line"
           beforeId={SLOT.routes}
           filter={["==", kind, "naive"]}
-          layout={{ "line-cap": "round", "line-join": "round" }}
+          layout={{ "line-cap": "round", "line-join": "round", visibility: vis(flat) }}
           paint={{ "line-color": rgba(p.crit), "line-opacity": 0.85, "line-width": 2, "line-dasharray": [2, 2.5] }}
         />
         <Layer
@@ -365,7 +367,7 @@ export function RouteLayers() {
           type="line"
           beforeId={SLOT.routes}
           filter={["==", kind, "move"]}
-          layout={{ "line-join": "round" }}
+          layout={{ "line-join": "round", visibility: vis(flat) }}
           paint={{ "line-color": rgba(p.ink), "line-opacity": 0.6, "line-width": 1.6, "line-dasharray": [2.5, 2.5] }}
         />
         <Layer
@@ -373,7 +375,7 @@ export function RouteLayers() {
           type="line"
           beforeId={SLOT.routes}
           filter={["==", kind, "go"]}
-          layout={{ "line-cap": "round", "line-join": "round" }}
+          layout={{ "line-cap": "round", "line-join": "round", visibility: vis(flat) }}
           paint={{ "line-color": rgba(p.ink), "line-opacity": 0.95, "line-width": 3 }}
         />
       </Source>

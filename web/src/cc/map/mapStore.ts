@@ -29,6 +29,9 @@ interface MapUi {
   setQuiet: (q: boolean) => void
   ctl: MapCtl | null
   setCtl: (c: MapCtl | null) => void
+  /** festivalul în 3D (scene, mulțime, rute ca panglici); altfel schema plată de sus */
+  is3d: boolean
+  setIs3d: (on: boolean) => void
 }
 
 export const useMapUi = create<MapUi>((set) => ({
@@ -42,4 +45,6 @@ export const useMapUi = create<MapUi>((set) => ({
   setQuiet: (quiet) => set({ quiet }),
   ctl: null,
   setCtl: (ctl) => set({ ctl }),
+  is3d: true,
+  setIs3d: (is3d) => set({ is3d }),
 }))

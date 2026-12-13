@@ -26,6 +26,16 @@ export function baseStyle(): StyleSpecification {
   const slot = (id: string) => ({ id, type: "background" as const, layout: { visibility: "none" as const } })
   cached = {
     version: 8,
+    // cerul de noapte când harta e înclinată în 3D: aproape negru, cu o ceață care înghite orizontul
+    sky: {
+      "sky-color": "#060607",
+      "horizon-color": "#141416",
+      "fog-color": "#0a0a0b",
+      "sky-horizon-blend": 0.55,
+      "horizon-fog-blend": 0.7,
+      "fog-ground-blend": 0.82,
+      "atmosphere-blend": 0,
+    },
     sources: {
       sea: {
         type: "geojson",

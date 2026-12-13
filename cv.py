@@ -47,6 +47,8 @@ HEAD_GROW = 1.3  # capetele se mișcă între două inferențe: pixelăm o zonă
 OVERLAY_MAX_AGE = 1.0  # fără inferență mai nouă de atât, nu mai afișăm (fețele n-ar mai fi acoperite sigur)
 
 # camere live (telefon, webcam, link)
+RAW_FPS = 8.0  # cadre/s păstrate pentru modelul video de bătaie (eșantionează 16 din ultimele 4 s)
+RECOVER_S = 1.5  # atâtea secunde fără „la sol” = persoana s-a ridicat (chiar dacă nu se vede în picioare)
 WARMUP_S = 2.5  # după conectare / revenirea semnalului: fără alerte (urmele și fluxul nu sunt încă stabile)
 STALE_S = 3.0  # telefon: fără cadre valide atâta timp = „fără semnal”
 MIN_SIDE = 32  # cadre mai mici de atât nu se analizează
@@ -205,6 +207,7 @@ class Track:
         self.last_upright_t = 0.0
         self.fallen_since = None
         self.fall_alerted = False
+        self.last_lying_t = 0.0  # ultimul cadru „la sol”
         self.lying_hist = collections.deque(maxlen=12)
         self.upright_hist = collections.deque(maxlen=12)
         self.cent = collections.deque(maxlen=60)  # (t, cx, cy)
@@ -278,6 +281,7 @@ class Camera(threading.Thread):
         self.status = "pornire"
         self.active = {}  # tip -> ultimul moment activ (pt banner)
         self.raw = collections.deque(maxlen=150)  # (t, cadru 320 px) pentru clasificatorul video
+        self._raw_t = 0.0
         self.vp = 0.0  # P(bătaie) din modelul video X3D (RWF-2000)
         self.vp_hits = 0
         self.vp_busy = False
@@ -310,6 +314,7 @@ class Camera(threading.Thread):
         self.fall_model = FallModel.get()
         self.fall_mode = "both" if self.fall_model else "rules"  # reguli SAU clasificator; validat la fel de precis
         self.collect = None  # listă: trăsăturile fiecărui cadru (pentru antrenare, scripts/train_fall.py)
+        self.fall_starts = collections.deque(maxlen=20)  # (t, x, y) ale alertelor de cădere trimise
         self.h_samples = collections.deque(maxlen=400)  # (y jos, înălțime) ale oamenilor în picioare, normate
         self._h_fit, self._h_fit_n = None, 0
 
@@ -386,6 +391,7 @@ class Camera(threading.Thread):
     def _reset_scene(self):
         """După pauză sau semnal pierdut: cadrele noi nu se leagă de cele vechi (urme, flux, conflicte)."""
         self.tracks.clear()
+        self.fall_starts.clear()
         self.flow_hist.clear()
         self.prev_gray = None
         self.turb_hot = 0.0
@@ -522,6 +528,11 @@ class Camera(threading.Thread):
             self.gen += 1
         self._prev_small = small
         self.last_rx = time.time()
+        # cadrele modelului video se iau la primire, nu după YOLO: cu mai multe telefoane YOLO apucă 1–3 cadre/s
+        # pe cameră, iar modelul de bătaie cere ≥16 cadre în 4 s, deci nu rula deloc
+        if self.last_rx - self._raw_t >= 1.0 / RAW_FPS:
+            self._raw_t = self.last_rx
+            self.raw.append((self.last_rx, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
         if self.status != "live":
             self.status = "live"
         self.infer.put((frame, self.gen))
@@ -556,6 +567,7 @@ class Camera(threading.Thread):
                 self._reset_scene()
             elif self.loop_n != seen_loop:
                 self.tracks.clear()
+                self.fall_starts.clear()  # clipul demo o ia de la capăt: căderea lui se anunță din nou
             seen_gap, seen_loop = self.gap_n, self.loop_n
             self.last_frame = frame
             now = time.time()
@@ -573,7 +585,6 @@ class Camera(threading.Thread):
                     res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
                                       imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
                 self._process(frame, res, now)
-                self.raw.append((now, cv2.resize(frame, (320, int(320 * frame.shape[0] / frame.shape[1])))))
                 self._violence(now)
                 self.overlay = self._overlay(frame, res, now, gen)
             except Exception as e:  # un cadru ciudat nu oprește analiza camerei
@@ -608,7 +619,7 @@ class Camera(threading.Thread):
                     lost.remove(prev)
                     del self.tracks[prev.id]
                     for k in ("h_ref", "last_upright_t", "fallen_since", "fall_alerted", "lying_hist",
-                              "upright_hist", "conf", "sudden", "sh_rel"):
+                              "upright_hist", "conf", "sudden", "sh_rel", "last_lying_t"):
                         if hasattr(prev, k):
                             setattr(tr, k, getattr(prev, k))
                 self.tracks[tid] = tr
@@ -681,8 +692,14 @@ class Camera(threading.Thread):
                 tr.last_upright_t = now
                 if full_body and c > 0.5:  # cât de înalt e un om în picioare pe rândul ăsta din imagine
                     self.h_samples.append((y2 / H, h / H))
+            if lying:
+                tr.last_lying_t = now
             lying_s = sum(tr.lying_hist) >= max(3, int(0.6 * len(tr.lying_hist)))
             upright_s = sum(list(tr.upright_hist)[-8:]) >= 6
+            # s-a ridicat = în picioare, SAU de cel puțin RECOVER_S deloc la sol: aproape de telefon picioarele ies
+            # din cadru și „în picioare” nu se mai vede niciodată; fără asta omul rămânea „CĂDERE” până dispărea
+            # din cadru, iar o urmă în CĂDERE nu mai putea primi CONFLICT / CONTRA-FLUX
+            up = upright_s or (not any(list(tr.lying_hist)[-6:]) and now - tr.last_lying_t >= RECOVER_S)
             if lying_s:
                 if tr.fallen_since is None:
                     tr.fallen_since = now
@@ -698,8 +715,13 @@ class Camera(threading.Thread):
                     torso = float(np.mean([kp[j][2] for j in (5, 6, 11, 12)]))
                     lying_frac = sum(tr.lying_hist) / max(len(tr.lying_hist), 1)
                     conf = (max(tr.conf, 0.01) * max(lying_frac, 0.01) * max(torso, 0.01)) ** (1 / 3)
-                    self._emit("CĂDERE", "start", cx / W, cy / H, f"{kind} ({down:.0f}s)", [tid], conf)
-            elif upright_s:
+                    # ByteTrack dă uneori același om sub două ID-uri chiar la cădere: o singură alertă pe loc
+                    dup = any(now - t0 < 15 and math.hypot(cx / W - x0, cy / H - y0) < 0.35
+                              for t0, x0, y0 in self.fall_starts)
+                    self.fall_starts.append((now, cx / W, cy / H))
+                    if not dup:
+                        self._emit("CĂDERE", "start", cx / W, cy / H, f"{kind} ({down:.0f}s)", [tid], conf)
+            elif up:
                 if tr.fall_alerted:
                     self._emit("CĂDERE", "end", cx / W, cy / H, "s-a ridicat", [tid])
                 tr.fallen_since, tr.fall_alerted = None, False
@@ -896,10 +918,10 @@ class Camera(threading.Thread):
                 return
         except Exception:
             return
-        clip = [f for t, f in self.raw if now - t <= violence.SPAN_S]  # 4 s: modelul a fost antrenat pe ~5 s
-        if len(clip) < 16:
+        clip = [f for t, f in list(self.raw) if now - t <= violence.SPAN_S]  # 4 s: modelul a fost antrenat pe ~5 s
+        if len(clip) < 8:  # telefon lent (sub 2 cadre/s): prea puțină mișcare ca să judecăm
             return
-        idx = np.linspace(0, len(clip) - 1, 16).astype(int)
+        idx = np.linspace(0, len(clip) - 1, 16).astype(int)  # sub 16 cadre: unele se repetă
         frames = [clip[i] for i in idx]
         self.vp_busy, self.vp_last = True, now
 

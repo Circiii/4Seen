@@ -217,23 +217,33 @@ def cmd_cache(a):
     from ultralytics import YOLO
     from cv import Camera, pick_device, unpack
     dev = pick_device()
-    tag = f"{os.path.splitext(os.path.basename(a.model))[0]}_{a.imgsz}" + (f"_c{a.conf:g}" if a.conf != 0.25 else "")
-    cs = clips(a.sets)
+    tag = f"{os.path.splitext(os.path.basename(a.model))[0]}_{a.imgsz}" + (f"_c{a.conf:g}" if a.conf != 0.25 else "") \
+        + ("_shared" if a.shared else "")
+    cs = [c for c in clips(a.sets) if not a.only or any(o in c["name"] for o in a.only)]
+    sp = None
+    if a.shared:  # calea din serverul live: modelul comun din infer.py (fp16, cadre micșorate, ByteTrack separat)
+        import infer
+        sp = infer.SharedPose(a.model, dev)
     done = 0
     for c in cs:
         out = cache_path(c, tag)
         if os.path.exists(out) and not a.force:
             continue
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        model = YOLO(a.model)
+        model = YOLO(a.model) if sp is None else None
+        if sp is not None:
+            sp.forget(c["name"])
         cam = Camera("e", None, "foh", lambda e: None)
         rec, ms = [], []
         W = H = 0
         for t, f in frames(c):
             H, W = f.shape[:2]
             t0 = time.perf_counter()
-            res = model.track(f, persist=True, tracker="bytetrack.yaml", conf=a.conf, iou=0.5, imgsz=a.imgsz,
-                              verbose=False, classes=[0], device=dev)[0]
+            if sp is not None:
+                res = sp.track(c["name"], f, imgsz=a.imgsz)
+            else:
+                res = model.track(f, persist=True, tracker="bytetrack.yaml", conf=a.conf, iou=0.5, imgsz=a.imgsz,
+                                  verbose=False, classes=[0], device=dev)[0]
             ms.append((time.perf_counter() - t0) * 1000)
             xyxy, ids, kps, confs = unpack(res)
             cells = cam._flow_cells(f)
@@ -382,8 +392,9 @@ def pmap(fn, jobs, workers=None):
 
 
 def cmd_score(a):
-    tag = f"{os.path.splitext(os.path.basename(a.model))[0]}_{a.imgsz}" + (f"_c{a.conf:g}" if a.conf != 0.25 else "")
-    cs = cached(a.sets, tag)
+    tag = f"{os.path.splitext(os.path.basename(a.model))[0]}_{a.imgsz}" + (f"_c{a.conf:g}" if a.conf != 0.25 else "") \
+        + ("_shared" if a.shared else "")
+    cs = [c for c in cached(a.sets, tag) if not a.only or any(o in c["name"] for o in a.only)]
     rows = pmap(score_job, [(c, tag, a.down, a.mode, a.fall_model, None) for c in cs])
     if a.show:
         lying = {c["name"]: c["lying"] for c in cs}
@@ -415,5 +426,7 @@ if __name__ == "__main__":
     ap.add_argument("--json", default=None)
     ap.add_argument("--mode", default=None, help="rules / clf / both (implicit: clf dacă există modelul)")
     ap.add_argument("--fall-model", default=None)
+    ap.add_argument("--shared", action="store_true", help="inferența ca în server: infer.SharedPose (fp16, în lot)")
+    ap.add_argument("--only", default=None, type=lambda s: s.split(","), help="doar clipurile care conțin unul din texte")
     a = ap.parse_args()
     cmd_cache(a) if a.cmd == "cache" else cmd_score(a)

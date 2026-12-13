@@ -169,6 +169,24 @@ class FallModel:
         return self.b.predict(X)
 
 
+KP_MIN = float(os.environ.get("FOURSEEN_KP_MIN", 0.35))
+
+
+def clean(res, H):
+    """Scoate detecțiile false: schelete cu articulații nesigure (fragmente, umbre) și figurile uriașe din treimea
+    de sus a cadrului (oameni de pe ecranele LED și afișele de pe scenă, nu din mulțime)."""
+    b = res.boxes
+    if b is None or not len(b) or res.keypoints is None:
+        return res
+    xyxy = b.xyxy.cpu().numpy()
+    kc = res.keypoints.data.cpu().numpy()[..., 2]
+    h = xyxy[:, 3] - xyxy[:, 1]
+    cy = (xyxy[:, 1] + xyxy[:, 3]) / 2
+    screen = (cy < 0.33 * H) & (h > 0.3 * H)
+    keep = (kc.mean(1) >= KP_MIN) & ~screen
+    return res if keep.all() else res[np.flatnonzero(keep)]
+
+
 def unpack(res):
     """Rezultatul YOLO -> (casete xyxy, id-uri de urmă, keypoints (n,17,3), încrederi), în numpy."""
     boxes = res.boxes
@@ -322,9 +340,9 @@ class Camera(threading.Thread):
         self.turb_alert_t = 0.0
         self.x_alert_t = 0.0  # ultimul semnal de ajutor (brațe în X)
         self.turb_seen_t = 0.0  # ultima clipă cu mulțimea agitată (turb_hot > 1 s), chiar fără alertă
-        self.turb_sens = 3.0
+        self.turb_sens = 5.0  # 3.0 dădea turbulență prea des pe mulțimile BP care doar dansează
         self.turb_ref = 2.0  # nivel absolut „mulțime normală” (presiune normalizată la înălțimea persoanelor)
-        self.turb_cluster = 3  # celule vecine fierbinți minime pentru alertă
+        self.turb_cluster = 5  # celule vecine fierbinți minime pentru alertă
         self.cf_with = 3  # contra-flux auto: câte persoane trebuie să meargă chiar în sensul fluxului
         # la sol dar cu umerii urcând și coborând (flotări, cineva care se ridică): amânăm alerta cât timp se mișcă,
         # cel mult still_max secunde; abaterea standard pe 2 s, în lungimi de corp
@@ -1329,7 +1347,7 @@ class Camera(threading.Thread):
             alert = state != "ok"
             col = COL.get(state, COL["ok"])
             for a, b in SK:
-                if kp[a][2] > 0.3 and kp[b][2] > 0.3:
+                if kp[a][2] > 0.5 and kp[b][2] > 0.5:
                     cv2.line(out, (int(kp[a][0] * sx), int(kp[a][1] * sy)), (int(kp[b][0] * sx), int(kp[b][1] * sy)),
                              col, 2 * sc if alert else sc, cv2.LINE_AA)
             if alert:

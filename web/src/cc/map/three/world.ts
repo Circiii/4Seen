@@ -5,6 +5,7 @@ import type { Pt } from "@/lib/types"
 import { SEA_RING } from "../geo"
 import { fromLngLat, inPoly, rng } from "./coords"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import { makeTrees as makeSpeciesTrees } from "./bp/terrain.js"
 import { glow, lam, MOON } from "./look"
 import OSM from "./osm.json"
 
@@ -220,7 +221,12 @@ export function makeBuildings(avoid: (x: number, z: number) => boolean) {
 // ---------- copacii ----------
 export function makeTrees(avoid: (x: number, z: number) => boolean, extra: Pt[] = []) {
   const r = rng(23)
-  const pts: [number, number, number][] = []
+  const pts: [number, number, string][] = []
+  // aceleași specii ca în incintă; pinii negri predomină în parcurile de lângă mare
+  const kind = () => {
+    const k = r()
+    return k < 0.3 ? "pine" : k < 0.75 ? "round" : "tall"
+  }
   for (const flat of D.green) {
     const poly: Pt[] = []
     for (let i = 0; i + 1 < flat.length; i += 2) poly.push(osmPt(flat[i], flat[i + 1]))
@@ -230,38 +236,19 @@ export function makeTrees(avoid: (x: number, z: number) => boolean, extra: Pt[] 
     const x1 = Math.max(...xs)
     const z0 = Math.min(...zs)
     const z1 = Math.max(...zs)
-    const step = 9
+    const step = 12
     for (let z = z0; z < z1; z += step)
       for (let x = x0; x < x1; x += step) {
         const px = x + (r() - 0.5) * step * 0.9
         const pz = z + (r() - 0.5) * step * 0.9
         if (!inPoly(px, pz, poly) || avoid(px, pz)) continue
-        if (pts.length > 2600) break
-        pts.push([px, pz, 0.7 + r() * 0.7])
+        if (pts.length > 1400) break
+        pts.push([px, pz, kind()])
       }
   }
-  for (const [x, z] of extra) pts.push([x, z, 0.8 + r() * 0.5])
-  const crown = new THREE.IcosahedronGeometry(1, 0).scale(2.4, 2.9, 2.4).translate(0, 5.2, 0)
-  const trunk = new THREE.CylinderGeometry(0.22, 0.3, 3, 5).translate(0, 1.5, 0)
-  const mk = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
-    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, pts.length))
-    const M = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const c = new THREE.Color()
-    pts.forEach(([x, z, s], i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (x * 13.1 + z * 7.7) % 6.28)
-      M.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s * (0.9 + ((x * 3.3) % 0.3)), s))
-      m.setMatrixAt(i, M)
-      c.setHSL(0.3 + (Math.abs(x * 0.37) % 0.06), 0.14, 0.075 + (Math.abs(z * 0.71) % 0.04))
-      m.setColorAt(i, c)
-    })
-    m.count = pts.length
-    m.frustumCulled = false
-    return m
-  }
-  const g = new THREE.Group()
-  g.add(mk(crown, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })))
-  g.add(mk(trunk, new THREE.MeshLambertMaterial({ color: 0x2a2421 })))
+  for (const [x, z] of extra) pts.push([x, z, kind()])
+  const g = makeSpeciesTrees(pts, 23)
+  g.traverse((o) => (o.frustumCulled = false))
   return g
 }
 

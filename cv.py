@@ -46,7 +46,7 @@ CARD_FPS = 15  # altfel (carduri, clipul alertei): fiecare al doilea cadru; mai 
 DISPLAY_QUALITY = 75
 SMALL_W, SMALL_QUALITY = 640, 70  # varianta pentru cardurile mici, codată doar cât timp o cere cineva
 TRACK_W = 640  # între inferențe capetele și scheletele urmează imaginea (flux optic LK) la lățimea asta
-HEAD_GROW = 1.3  # capetele se mișcă între două inferențe: pixelăm o zonă cu 30% mai mare
+HEAD_GROW = 1.05  # doar fața, puțin mărită: o zonă mare acoperea brațele ridicate (semnalul X nu se mai vedea)
 OVERLAY_MAX_AGE = 1.0  # fără inferență mai nouă de atât, nu mai afișăm (fețele n-ar mai fi acoperite sigur)
 OVERLAY_TRACK_AGE = 3.0  # la fel, dar cu capetele urmărite cadru cu cadru (_follow): pozițiile rămân la zi
 
@@ -229,27 +229,84 @@ def _seg_cross(p1, p2, q1, q2):
 
 
 def arms_x(kp, box, H, c_min=0.4):
-    """Brațele încrucișate în X deasupra capului (semnalul de ajutor / „stop” de la concerte): ambele încheieturi
-    peste nas, antebrațele (cot → încheietură) se intersectează, coatele rămân fiecare pe partea lui.
+    """Brațele încrucișate în X deasupra capului sau în fața feței (semnalul de ajutor / „stop” de la concerte):
+    ambele încheieturi peste linia umerilor, antebrațele (cot → încheietură) se intersectează, coatele rămân fiecare
+    pe partea lui. Brațele încrucișate la piept (poza obișnuită de așteptare) rămân sub umeri și NU contează.
+    Nasul nu e obligatoriu: la telefon, aproape de cameră, fața e des acoperită chiar de brațe.
     Doar persoane destul de mari în cadru și cu fața spre cameră (umeri depărtați): departe, punctele sunt zgomot."""
     if kp is None or len(kp) < 11 or box is None:
         return False
-    if any(kp[j][2] < c_min for j in (0, 5, 6, 7, 8, 9, 10)):
+    if any(kp[j][2] < c_min for j in (5, 6, 7, 8, 9, 10)):
         return False
     x1, y1, x2, y2 = box
     bh = y2 - y1
     if bh < 0.12 * H:
         return False
-    nose, ls, rs, le, re, lw, rw = (kp[j][:2] for j in (0, 5, 6, 7, 8, 9, 10))
+    ls, rs, le, re, lw, rw = (kp[j][:2] for j in (5, 6, 7, 8, 9, 10))
     sw = ls[0] - rs[0]  # pozitiv când persoana e cu fața spre cameră
-    if abs(sw) < 0.12 * bh:
+    if abs(sw) < 0.08 * bh:
         return False
-    if not (lw[1] < nose[1] and rw[1] < nose[1]):
+    top = min(ls[1], rs[1])  # linia umerilor (y mai mic = mai sus)
+    if kp[0][2] >= c_min:
+        top = min(top, kp[0][1] + 0.5 * (max(ls[1], rs[1]) - kp[0][1]))  # cel puțin la jumătatea gâtului
+    if not (lw[1] < top and rw[1] < top):
         return False
     s = 1.0 if sw > 0 else -1.0
     if (le[0] - re[0]) * s <= 0:  # coatele inversate: nu e X, e altă poză / punctele încurcate
         return False
     return (lw[0] - rw[0]) * s < 0 and _seg_cross(le, lw, re, rw)
+
+
+WAVE_S = 2.5  # ambele brațe fluturate deasupra capului atâtea secunde = cerere de ajutor
+WAVE_MAX_PERSONS = 3  # doar cu puțini oameni în cadru (telefonul): la concert mulțimea flutură mâinile oricum
+
+
+def arms_up(kp, c_min=0.4):
+    """Ambele încheieturi deasupra capului (peste nas, sau peste umeri cu o jumătate de lățime de umeri)."""
+    if kp is None or len(kp) < 11 or any(kp[j][2] < c_min for j in (5, 6, 9, 10)):
+        return False
+    ls, rs, lw, rw = (kp[j][:2] for j in (5, 6, 9, 10))
+    sw = abs(ls[0] - rs[0])
+    top = kp[0][1] if kp[0][2] >= c_min else min(ls[1], rs[1]) - 0.5 * sw
+    return lw[1] < top and rw[1] < top
+
+
+def arms_wave(hist, now, win=WAVE_S):
+    """hist: (t, sus?, x încheietură stg, x încheietură dr, lățimea umerilor). Flutură = brațele sus aproape tot
+    timpul ferestrei ȘI fiecare încheietură schimbă sensul pe orizontală de cel puțin 2 ori, cu amplitudine
+    de cel puțin o treime din lățimea umerilor (ținute nemișcate sus nu e fluturat)."""
+    h = [r for r in hist if now - r[0] <= win]
+    if len(h) < 6 or h[-1][0] - h[0][0] < 0.8 * win:
+        return False
+    if sum(1 for r in h if r[1]) < 0.8 * len(h):
+        return False
+    up = [r for r in h if r[1]]
+    sw = float(np.median([r[4] for r in up])) or 1.0
+    for k in (2, 3):
+        xs = [r[k] for r in up]
+        if max(xs) - min(xs) < 0.33 * sw:
+            return False
+        turns, d0, ref = 0, 0, xs[0]
+        for x in xs[1:]:
+            if abs(x - ref) < 0.12 * sw:
+                continue
+            d = 1 if x > ref else -1
+            if d0 and d != d0:
+                turns += 1
+            d0, ref = d, x
+        if turns < 2:
+            return False
+    return True
+
+
+def sudden_drop(cent, now, H, win=1.5, frac=0.12):
+    """Centrul corpului a coborât brusc (cel puțin frac din înălțimea cadrului în ultimele win secunde).
+    Fallback pentru cădere când omul e prea aproape de telefon ca să i se vadă tot corpul."""
+    c = [(t, cy) for t, cx, cy in cent if now - t <= win]
+    if len(c) < 3:
+        return False
+    i = int(np.argmin([cy for t, cy in c]))  # cel mai sus punct din fereastră, apoi coborâre
+    return c[-1][1] - c[i][1] >= frac * H and i < len(c) - 1
 
 
 class Track:
@@ -275,6 +332,7 @@ class Track:
         self.label = ""
         self.x_since = None  # de când ține brațele în X
         self.x_last = 0.0
+        self.wave_hist = collections.deque(maxlen=60)  # (t, brațe sus?, x stg, x dr, lățime umeri)
 
 
 class Camera(threading.Thread):
@@ -737,6 +795,12 @@ class Camera(threading.Thread):
                 lying = full_body and ang > 60 and aspect > 0.8
             else:
                 lying = full_body and aspect > 1.5
+            if not lying and not full_body and ang is not None and ang > 65 and hips and \
+                    (kp[5][2] > 0.35 and kp[6][2] > 0.35):
+                # telefon aproape: picioarele ies din cadru / corpul atinge marginea, deci „corp întreg” nu se vede.
+                # Acceptăm „la sol” doar după o coborâre bruscă a centrului (sau dacă era deja la sol)
+                if tr.fallen_since is not None or (now - tr.last_upright_t < 3.0 and sudden_drop(tr.cent, now, H)):
+                    lying = True
             if lying and sh and hp:
                 # capul trebuie să fie aproape de nivelul șoldului (nu deasupra lui, ca la cineva aplecat)
                 head = [kp[j] for j in range(5) if kp[j][2] > 0.35]
@@ -1032,18 +1096,30 @@ class Camera(threading.Thread):
         threading.Thread(target=work, daemon=True).start()
 
     def _help_sign(self, tr, kp, box, W, H, now):
-        """Semnal de ajutor: brațe în X deasupra capului ținute X_HOLD_S (o pauză de un cadru e iertată)."""
+        """Semnal de ajutor: brațe în X (deasupra capului / în fața feței) ținute X_HOLD_S, sau ambele brațe
+        fluturate deasupra capului WAVE_S. O pauză scurtă (cadre pierdute la telefon, 10–15 fps) e iertată."""
+        x1, y1, x2, y2 = box
         if arms_x(kp, box, H):
             tr.x_last = now
             if tr.x_since is None:
                 tr.x_since = now
             elif now - tr.x_since >= X_HOLD_S and now - self.x_alert_t > X_COOLDOWN_S and self._armed(now):
                 self.x_alert_t = now
-                x1, y1, x2, y2 = box
                 self._emit("AJUTOR", "start", (x1 + x2) / 2 / W, (y1 + y2) / 2 / H,
                            "brațe în X deasupra capului (semnal de ajutor)", [tr.id], 0.9)
-        elif tr.x_since is not None and now - tr.x_last > 0.5:
+        elif tr.x_since is not None and now - tr.x_last > 0.7:
             tr.x_since = None
+        # ambele brațe fluturate deasupra capului: doar cu puțini oameni și omul mare în cadru (telefonul)
+        if kp is not None and len(kp) >= 11 and (y2 - y1) >= 0.25 * H and self.persons <= WAVE_MAX_PERSONS:
+            tr.wave_hist.append((now, arms_up(kp), float(kp[9][0]), float(kp[10][0]),
+                                 abs(float(kp[5][0]) - float(kp[6][0]))))
+            if arms_wave(tr.wave_hist, now) and now - self.x_alert_t > X_COOLDOWN_S and self._armed(now):
+                self.x_alert_t = now
+                tr.wave_hist.clear()
+                self._emit("AJUTOR", "start", (x1 + x2) / 2 / W, (y1 + y2) / 2 / H,
+                           "flutură ambele brațe deasupra capului (cere ajutor)", [tr.id], 0.8)
+        else:
+            tr.wave_hist.clear()
 
     def _flow_raw(self):
         """Fluxul între ultimele două cadre brute (luate la primire, la ~1/RAW_FPS s unul de altul), nu între două
@@ -1173,20 +1249,20 @@ class Camera(threading.Thread):
                 head = [p for p in kp[:5] if p[2] > 0.25] if kp is not None else []
                 if head:
                     hx, hy = np.mean([p[0] for p in head]), np.mean([p[1] for p in head])
-                    r = 0.13 * max(bw, bh)
+                    r = 0.07 * max(bw, bh)
                     ears = [kp[j] for j in (3, 4) if kp[j][2] > 0.25]
                     if len(ears) == 2:
-                        r = max(r, 1.0 * abs(ears[0][0] - ears[1][0]))
+                        r = max(r, 0.6 * abs(ears[0][0] - ears[1][0]))
                     eyes = [kp[j] for j in (1, 2) if kp[j][2] > 0.25]
                     if len(eyes) == 2:
-                        r = max(r, 2.2 * abs(eyes[0][0] - eyes[1][0]))
+                        r = max(r, 1.4 * abs(eyes[0][0] - eyes[1][0]))
                     shs = [kp[j] for j in (5, 6) if kp[j][2] > 0.25]
                     if len(shs) == 2:
-                        r = max(r, 0.45 * abs(shs[0][0] - shs[1][0]))
-                    r = max(r, 10)
+                        r = max(r, 0.25 * abs(shs[0][0] - shs[1][0]))
+                    r = max(r, 8)
                 else:
-                    hx, hy, r = (x1 + x2) / 2, y1 + 0.12 * bh, max(10, 0.16 * max(bw, bh))
-                heads.append((float(hx - r), float(hy - 1.2 * r), float(hx + r), float(hy + 1.1 * r)))
+                    hx, hy, r = (x1 + x2) / 2, y1 + 0.1 * bh, max(8, 0.09 * max(bw, bh))
+                heads.append((float(hx - r), float(hy - 1.1 * r), float(hx + r), float(hy + 1.0 * r)))
         turb = []
         pg = getattr(self, "pressure_grid", None)
         if pg is not None and self.turb_base and self.persons >= 4:
@@ -1306,13 +1382,13 @@ class Camera(threading.Thread):
         lost = ov.get("lost")
         for i, (a, b, c, d) in enumerate(ov["heads"]):
             tracked = lost is not None and i < len(lost) and not lost[i]
-            grow = HEAD_GROW + (0.3 * min(1.0, age) if tracked else 0.5 * min(2.0, age))
+            grow = HEAD_GROW + (0.15 * min(1.0, age) if tracked else 0.25 * min(2.0, age))
             cx, cy = (a + c) / 2 * sx, (b + d) / 2 * sy
             hw, hh = (c - a) / 2 * sx * grow, (d - b) / 2 * sy * grow
             x1, y1, x2, y2 = int(max(0, cx - hw)), int(max(0, cy - hh)), int(min(W, cx + hw)), int(min(H, cy + hh))
             if x2 - x1 > 4 and y2 - y1 > 4:
                 roi = out[y1:y2, x1:x2]
-                k = max(3, (x2 - x1) // 10)
+                k = max(4, (x2 - x1) // 7)  # blocuri mai mici: fața tot nu se recunoaște
                 roi = cv2.resize(cv2.resize(roi, (k, max(3, k * (y2 - y1) // max(1, x2 - x1))),
                                             interpolation=cv2.INTER_AREA),
                                  (x2 - x1, y2 - y1), interpolation=cv2.INTER_NEAREST)

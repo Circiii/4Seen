@@ -53,6 +53,9 @@ OVERLAY_TRACK_AGE = 3.0  # la fel, dar cu capetele urmărite cadru cu cadru (_fo
 # camere live (telefon, webcam, link)
 RAW_FPS = 8.0  # cadre/s păstrate pentru modelul video de bătaie (eșantionează 16 din ultimele 4 s)
 RECOVER_S = 1.5  # atâtea secunde fără „la sol” = persoana s-a ridicat (chiar dacă nu se vede în picioare)
+# fluxul optic doar între cadre analizate la cel mult atâtea secunde distanță: mai rar (sub ~3 cadre/s) mulțimea
+# calmă de aproape arată haotic și dă turbulență falsă (măsurat pe clipurile BP: curat până la 0,33 s, fals de la 0,5 s)
+FLOW_MAX_DT = 0.35
 WARMUP_S = 2.5  # după conectare / revenirea semnalului: fără alerte (urmele și fluxul nu sunt încă stabile)
 STALE_S = 3.0  # telefon: fără cadre valide atâta timp = „fără semnal”
 MIN_SIDE = 32  # cadre mai mici de atât nu se analizează
@@ -286,6 +289,7 @@ class Camera(threading.Thread):
         self.fight_pairs: dict[tuple, float] = {}
         self.fight_alert_t: dict[tuple, float] = {}
         self.prev_gray = None
+        self.prev_gray_t = 0.0
         self.flow_hist = collections.deque(maxlen=12)
         self.dom_dir = None
         self.running = True
@@ -409,6 +413,7 @@ class Camera(threading.Thread):
         self.fall_starts.clear()
         self.flow_hist.clear()
         self.prev_gray = None
+        self.prev_gray_t = 0.0
         self.turb_hot = 0.0
         self.fight_pairs.clear()
         self.flow_vec = np.zeros(2)
@@ -614,7 +619,7 @@ class Camera(threading.Thread):
     # ---------- logica de detecție ----------
     def _process(self, frame, res, now):
         H, W = frame.shape[:2]
-        self._analyze(W, H, *unpack(res), now, self._flow_cells(frame))
+        self._analyze(W, H, *unpack(res), now, self._flow_cells(frame, now))
 
     def _analyze(self, W, H, xyxy, ids, kps, confs, now, flow):
         """Logica pe detecțiile unui cadru (separată de model, ca s-o putem rula și pe detecții salvate)."""
@@ -975,12 +980,15 @@ class Camera(threading.Thread):
                 self.vp_busy = False
         threading.Thread(target=work, daemon=True).start()
 
-    def _flow_cells(self, frame):
+    def _flow_cells(self, frame, now=None):
         """Fluxul optic față de cadrul anterior, mediat pe o grilă 9×16: (9, 16, 2), „cut” sau None."""
         H, W = frame.shape[:2]
         small = cv2.resize(frame, (320, int(320 * H / W)))
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-        if self.prev_gray is None or self.prev_gray.shape != gray.shape:
+        gap = now is not None and now - self.prev_gray_t > FLOW_MAX_DT
+        if now is not None:
+            self.prev_gray_t = now
+        if self.prev_gray is None or self.prev_gray.shape != gray.shape or gap:
             self.prev_gray = gray
             return None
         # tăietură de montaj / reluarea clipului: scena se schimbă brusc → nu e mișcare a mulțimii

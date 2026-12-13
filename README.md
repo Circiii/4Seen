@@ -1,65 +1,67 @@
 # 4seen
 
-Siguranța mulțimii la Beach, Please!, din camerele care există deja.
+**Vede urgența din mulțime înainte să devină tragedie, pe camerele pe care festivalul le are deja.**
 
 HACKSTAGE 2026 · Live & Festivals · cod scris integral la eveniment. Nu este software oficial BP.
 
-La Beach, Please! 2026 au fost 359 de cazuri medicale într-o singură zi. 4seen urmărește camerele festivalului, vede când cineva cade, când izbucnește o bătaie sau când o zonă se aglomerează periculos, și trimite cea mai apropiată echipă pe drumul cel mai rapid.
+La Beach, Please! 2026 au fost 359 de cazuri medicale într-o singură zi. Azi, un om căzut în mulțime e găsit când îl observă cineva. 4seen îl găsește în câteva secunde: analizează fiecare cameră în timp real, detectează căderi, bătăi, aglomerări periculoase și semnale de ajutor, apoi trimite cea mai apropiată echipă pe drumul cel mai rapid, ocolind mulțimea.
+
+Rulează local, pe un singur laptop cu GPU, fără cloud și fără recunoaștere facială.
 
 ## Cum funcționează
 
-1. **Camera vede.** YOLO11 pose urmărește fiecare om și îi desenează scheletul. Fețele sunt pixelate, nu există recunoaștere facială.
-2. **Modelele decid.** Un clasificator LightGBM recunoaște căderile, X3D recunoaște bătăile, iar fluxul optic măsoară turbulența mulțimii (Helbing). Brațele încrucișate în X înseamnă „am nevoie de ajutor”.
-3. **Echipa pleacă.** Dispeceratul alege medicul, agentul de securitate sau stewardul cu cel mai mic timp de sosire. Ruta ocolește mulțimea densă și incidentele deschise.
-4. **Omul confirmă.** Operatorul confirmă sau respinge fiecare alertă. Echipa primește pe telefon clipul de 10 s, traseul și butoanele PREIAU / AM AJUNS / REZOLVAT.
+1. **Camera vede.** YOLO11 pose urmărește fiecare om și îi construiește scheletul în timp real. Fețele sunt pixelate din prima clipă.
+2. **AI-ul înțelege.** Un clasificator LightGBM antrenat de noi recunoaște căderile, un model video X3D recunoaște bătăile, iar fluxul optic măsoară presiunea mulțimii după modelul Helbing (dezastrul de la Hajj, 2006). Brațele încrucișate în X înseamnă „am nevoie de ajutor”.
+3. **Echipa pleacă.** Dispeceratul alege medicul, agentul sau stewardul cu cel mai mic timp de sosire. Rutele folosesc viteza reală de mers prin mulțime (Weidmann) și ocolesc incidentele deschise.
+4. **Omul decide.** Operatorul confirmă alerta, iar echipa primește pe telefon clipul de 10 s, traseul pe hartă și butoanele PREIAU / AM AJUNS / REZOLVAT. Fiecare pas intră într-un jurnal de audit.
 
-Pe lângă alerte, un model de risc estimează unde vor apărea cazuri medicale în următoarele 15 și 60 de minute și propune unde să stea echipele.
+**Predicție, nu doar reacție:** un model de risc estimează unde vor apărea cazuri medicale în următoarele 15 și 60 de minute, explică de ce (SHAP) și propune unde să stea echipele înainte de vârf.
+
+**Evacuare în milisecunde:** la un incident, sistemul calculează pentru fiecare zonă ieșirea, timpul de golire și textul pentru ecranele LED.
 
 ## Ce conține
 
 | Modul | Rol |
 |---|---|
-| `cv.py`, `infer.py` | detecție pe camere: schelete, căderi, contra-flux, turbulență, semnal de ajutor |
+| `cv.py`, `infer.py` | viziune pe toate camerele într-un singur lot pe GPU: schelete, căderi, contra-flux, turbulență, semnal de ajutor |
 | `violence.py` | detecția bătăilor pe clipuri video (X3D-M) |
 | `crowd.py` | numărarea oamenilor în mulțimea densă (CLIP-EBC) |
-| `risk.py` | prognoza riscului medical pe zone (LightGBM + SHAP) |
-| `app.py`, `sitegraph.py` | server, dispecerat și rute pe harta festivalului |
-| `evacuare.py` | plan de evacuare pe zone, cu timpi de golire |
-| `web/` | interfața: hartă 3D, camere live, alerte, jurnal |
+| `risk.py` | prognoza riscului medical pe zone (LightGBM Poisson + SHAP) |
+| `app.py`, `sitegraph.py` | server, dispecerat, realocare automată și rute pe harta festivalului |
+| `evacuare.py` | plan de evacuare pe zone, recalculat la fiecare incident |
+| `web/` | centrul de comandă: hartă 3D a festivalului, camere live, alerte, jurnal |
 
 ## Pornire rapidă
 
 ```bash
-./demo.sh            # pornește demo-ul cu cele 6 camere Beach, Please!
-./public.sh 8765     # opțional: link public HTTPS pentru juriu și telefoane
+./demo.sh            # centrul de comandă cu 6 camere Beach, Please!
+./public.sh 8765     # link public HTTPS pentru juriu și telefoanele echipelor
 ```
 
-Apoi deschizi http://localhost:8765. Telefonul echipei se conectează scanând codul QR de pe butonul „Telefon”.
+Deschizi http://localhost:8765. Telefonul echipei se conectează scanând codul QR de pe butonul „Telefon”. Orice telefon devine cameră live prin „Adaugă cameră”.
 
-Pentru Windows, pașii compleți sunt în [RULARE-WINDOWS.md](RULARE-WINDOWS.md). Scenariul de prezentare este în [DEMO.md](DEMO.md).
+Pașii pentru Windows sunt în [RULARE-WINDOWS.md](RULARE-WINDOWS.md), scenariul de prezentare în [DEMO.md](DEMO.md).
 
-## Moduri
+## Două moduri
 
-- **Demo:** șase filmări Beach, Please! rulează în buclă ca fluxuri live. Butonul „Incident de test” simulează o alertă.
-- **Live:** analizează doar camerele adăugate de voi (telefon, laptop, RTSP). Zonele fără cameră apar „fără date”, nimic nu e simulat.
+- **Demo:** șase filmări reale Beach, Please! analizate live, plus „Incident de test” pentru o alertă completă de la cameră până la telefonul medicului.
+- **Live:** camerele voastre (telefon, laptop, RTSP), analizate pe loc. Zonele fără cameră apar „fără date”; nimic nu e inventat.
 
 ## Rezultate măsurate
 
 | Test | Rezultat |
 |---|---|
-| Căderi detectate | 11 din 19 clipuri |
-| Alarme false pe clipurile din demo | 0 |
-| Bătăi pe clipuri fără bătaie | 0 alarme din 12 |
-| Viteză (RTX 5070 Ti, 6 camere) | ~13 cadre/s pe cameră |
+| Alarme false pe filmările Beach, Please! | 0 |
+| Căderi detectate pe clipuri de test | 11 din 19 |
+| Alarme de bătaie pe clipuri fără bătaie | 0 din 12 |
+| Modelul de risc pe zilele de test | AUC 0,98 |
+| Viteză (RTX 5070 Ti, 6 camere simultan) | 7–13 cadre/s pe fiecare cameră |
 
-Detaliile sunt în `eval/RESULTS.md`.
+Metodologia și clipurile sunt în `eval/RESULTS.md`.
 
-## Limite
+## Pasul următor cu Beach, Please!
 
-- În mulțimea foarte densă YOLO nu mai vede fiecare om. Acolo `crowd.py` estimează numărul.
-- Detecția bătăilor e slabă pe filmări regizate, de aceea conflictul rămâne „de confirmat” de operator.
-- Modelul de risc e antrenat pe date sintetice, calibrate pe cifrele publice BP. Cu fișele medicale reale se reantrenează același cod.
-- Harta zonelor este orientativă, nu harta oficială a festivalului.
+Codul e gata să primească datele reale ale festivalului: fluxurile camerelor existente, fișele medicale SAJ/ISU și vânzările cashless. Cu ele, modelul de risc (azi antrenat pe date sintetice calibrate pe cifrele publice BP) se reantrenează fără modificări, iar harta orientativă devine planul oficial al amplasamentului. Conflictele rămân confirmate de operator, ca decizia finală să fie mereu a unui om.
 
 ## Licențe
 

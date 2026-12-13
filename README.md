@@ -4,6 +4,10 @@
 
 HACKSTAGE 2026 · Live & Festivals · cod scris integral la eveniment. Nu este software oficial BP.
 
+### ▶ [Deschide demo-ul live](https://telecommunications-studios-lambda-textiles.trycloudflare.com)
+
+Centrul de comandă rulează acum, cu șase camere Beach, Please! analizate în timp real pe GPU. Apasă „Incident de test” ca să vezi tot lanțul: detecție, alocarea echipei, ruta pe hartă și alerta pe telefonul medicului.
+
 La Beach, Please! 2026 au fost 359 de cazuri medicale într-o singură zi. Azi, un om căzut în mulțime e găsit când îl observă cineva. 4seen îl găsește în câteva secunde: analizează fiecare cameră în timp real, detectează căderi, bătăi, aglomerări periculoase și semnale de ajutor, apoi trimite cea mai apropiată echipă pe drumul cel mai rapid, ocolind mulțimea.
 
 Rulează local, pe un singur laptop cu GPU, fără cloud și fără recunoaștere facială.

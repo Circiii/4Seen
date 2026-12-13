@@ -17,7 +17,8 @@ import { makeBP } from "./bp"
 import { makeMore } from "./bpmore"
 import { makeRoutes } from "./routes"
 import { hotSpots, stageInfos, type Obstacle, type Shared } from "./site"
-import { makeBuildings, makeSea, makeTrees, makeWreck } from "./world"
+import { LAMPS } from "./lampi"
+import { makeBuildings, makeLamps, makeSea, makeTrees, makeWreck } from "./world"
 
 export interface Engine {
   ground: CustomLayerInterface
@@ -146,7 +147,12 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
   const crowd = makeCrowd(graph, shared, obstacles, stageInfos(graph), hotSpots(graph))
   const routes = makeRoutes(shared)
   const wreck = makeWreck(WRECK_POLY.map(([x, z]): Pt => [bx + x * KX, bz + z * KZ]))
-  scene.add(city.mesh, trees, wreck, bp.top, more.top, crowd.mesh, routes.group)
+  // stâlpii de pe străzile din jur, cu petele lor de lumină pe carosabil
+  const lampPts: [number, number, number][] = []
+  for (let i = 0; i + 2 < LAMPS.length; i += 3) lampPts.push([bx + LAMPS[i] * KX, bz + LAMPS[i + 1] * KZ, LAMPS[i + 2]])
+  const lamps = makeLamps(lampPts)
+  groundScene.add(lamps.ground)
+  scene.add(city.mesh, trees, wreck, lamps.top, bp.top, more.top, crowd.mesh, routes.group)
   premultiplyAdditive(scene)
   groundScene.updateMatrixWorld(true)
 

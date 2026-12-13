@@ -4,7 +4,8 @@ import * as THREE from "three"
 import type { Pt } from "@/lib/types"
 import { SEA_RING } from "../geo"
 import { fromLngLat, inPoly, rng } from "./coords"
-import { MOON } from "./look"
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import { glow, lam, MOON } from "./look"
 import OSM from "./osm.json"
 
 type Osm = { origin: [number, number]; kx: number; kz: number; buildings: number[][]; green: number[][] }
@@ -17,8 +18,9 @@ function osmPt(x: number, z: number): Pt {
 }
 
 // ---------- clădirile ----------
-const WALLS = [0x2a2b30, 0x2e2c2b, 0x26282c, 0x302e31, 0x2b2d2a, 0x343236]
-const ROOFS = [0x1d1e21, 0x221f1e, 0x1b1d20, 0x262325]
+// vile tencuite deschis și țiglă (noaptea, sub lună, ies mate și reci)
+const WALLS = [0x4f4c48, 0x47443f, 0x57534e, 0x423f3b, 0x4b4744, 0x3b3a38]
+const ROOFS = [0x3f261f, 0x48291d, 0x37221c, 0x4c2e24, 0x2b2d31, 0x323336]
 
 function buildingMaterial() {
   return new THREE.ShaderMaterial({
@@ -105,30 +107,101 @@ export function makeBuildings(avoid: (x: number, z: number) => boolean) {
       v += 4
       u += len
     }
-    // acoperișul: plat, luminat de lună de sus
-    const tri = THREE.ShapeUtils.triangulateShape(
-      ring.map((p) => new THREE.Vector2(p[0], p[1])),
-      []
-    )
-    shade.copy(roof).multiplyScalar(0.55 + 0.6 * MOON.y)
-    const base = v
-    for (const p of ring) {
-      pos.push(p[0], h, p[1])
-      col.push(shade.r, shade.g, shade.b)
-      win.push(0, 0, 0)
-      seed.push(s)
-      v++
+    // acoperișul: vilele joase au acoperiș în două ape (dreptunghiuri) sau în patru ape (restul, dacă sunt mici);
+    // blocurile și halele rămân plate
+    const tri3 = (a: number[], b: number[], c: number[], col3: THREE.Color) => {
+      // fața în sus și luminată după normala ei
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2]
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
+      let nx = uy * vz - uz * vy
+      let ny = uz * vx - ux * vz
+      let nz = ux * vy - uy * vx
+      const nl = Math.hypot(nx, ny, nz) || 1
+      nx /= nl
+      ny /= nl
+      nz /= nl
+      let B = b
+      let C = c
+      if (ny < 0) {
+        B = c
+        C = b
+        nx = -nx
+        ny = -ny
+        nz = -nz
+      }
+      const lit = 0.32 + 0.78 * Math.max(0, nx * MOON.x + ny * MOON.y + nz * MOON.z)
+      shade.copy(col3).multiplyScalar(lit)
+      for (const q of [a, B, C]) {
+        pos.push(q[0], q[1], q[2])
+        col.push(shade.r, shade.g, shade.b)
+        win.push(0, 0, 0)
+        seed.push(s)
+      }
+      idx.push(v, v + 1, v + 2)
+      v += 3
     }
-    for (const t of tri) {
-      // triunghiurile acoperișului cu fața în sus
-      const [i0, i1, i2] = t
-      const ax = ring[i1][0] - ring[i0][0]
-      const az = ring[i1][1] - ring[i0][1]
-      const bx = ring[i2][0] - ring[i0][0]
-      const bz = ring[i2][1] - ring[i0][1]
-      const up = az * bx - ax * bz > 0
-      if (up) idx.push(base + i0, base + i1, base + i2)
-      else idx.push(base + i0, base + i2, base + i1)
+    const quad = (a: number[], b: number[], c: number[], d: number[], col3: THREE.Color) => {
+      tri3(a, b, c, col3)
+      tri3(a, c, d, col3)
+    }
+    let footprint = 0
+    for (let i = 0; i < ring.length; i++) {
+      const [x1, z1] = ring[i]
+      const [x2, z2] = ring[(i + 1) % ring.length]
+      footprint += (x1 * z2 - x2 * z1) / 2
+    }
+    footprint = Math.abs(footprint)
+    const low = h <= 13 && footprint < 650
+    if (low && ring.length === 4) {
+      // două ape: coama pe latura lungă
+      const [A, Bq, Cq, Dq] = ring
+      const l1 = Math.hypot(Bq[0] - A[0], Bq[1] - A[1])
+      const l2 = Math.hypot(Cq[0] - Bq[0], Cq[1] - Bq[1])
+      const [p0, p1, p2, p3] = l1 >= l2 ? [A, Bq, Cq, Dq] : [Bq, Cq, Dq, A]
+      const short = Math.min(l1, l2)
+      const rh = Math.min(4.2, short * 0.38)
+      const m = (a: Pt, b: Pt): number[] => [(a[0] + b[0]) / 2, h + rh, (a[1] + b[1]) / 2]
+      const r0 = m(p3, p0)
+      const r1 = m(p1, p2)
+      const e = (q: Pt): number[] => [q[0], h, q[1]]
+      quad(e(p0), e(p1), r1, r0, roof)
+      quad(e(p2), e(p3), r0, r1, roof)
+      // frontoanele: zidul continuă până sub coamă
+      tri3(e(p1), e(p2), r1, wall)
+      tri3(e(p3), e(p0), r0, wall)
+    } else if (low && ring.length <= 10) {
+      // patru ape: fiecare latură urcă spre un vârf deasupra centrului
+      const rh = Math.min(4, Math.sqrt(footprint) * 0.3)
+      const apex = [cx, h + rh, cz]
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]
+        const b = ring[(i + 1) % ring.length]
+        tri3([a[0], h, a[1]], [b[0], h, b[1]], apex, roof)
+      }
+    } else {
+      const tri = THREE.ShapeUtils.triangulateShape(
+        ring.map((p) => new THREE.Vector2(p[0], p[1])),
+        []
+      )
+      shade.copy(roof).multiplyScalar(0.55 + 0.6 * MOON.y)
+      const base = v
+      for (const p of ring) {
+        pos.push(p[0], h, p[1])
+        col.push(shade.r, shade.g, shade.b)
+        win.push(0, 0, 0)
+        seed.push(s)
+        v++
+      }
+      for (const t of tri) {
+        const [i0, i1, i2] = t
+        const ax = ring[i1][0] - ring[i0][0]
+        const az = ring[i1][1] - ring[i0][1]
+        const bx = ring[i2][0] - ring[i0][0]
+        const bz = ring[i2][1] - ring[i0][1]
+        const up = az * bx - ax * bz > 0
+        if (up) idx.push(base + i0, base + i1, base + i2)
+        else idx.push(base + i0, base + i2, base + i1)
+      }
     }
   }
   const g = new THREE.BufferGeometry()
@@ -360,4 +433,65 @@ export function makeWreck(poly: Pt[]) {
     o.matrixAutoUpdate = false
   })
   return g
+}
+
+/**
+ * Stâlpii de iluminat de pe străzile din jur: stâlp, braț și corp de iluminat cald, plus pata de lumină de pe
+ * carosabil (în stratul de sol). Toate instanțiate: două apeluri de desen pentru stâlpi, unul pentru pete.
+ */
+export function makeLamps(pts: [number, number, number][]) {
+  const top = new THREE.Group()
+  const ground = new THREE.Group()
+  const n = pts.length
+  if (!n) return { top, ground }
+  const pole = new THREE.CylinderGeometry(0.09, 0.13, 7.6, 6).translate(0, 3.8, 0)
+  const arm = new THREE.BoxGeometry(0.08, 0.08, 1.7).translate(0, 7.45, 0.8)
+  const steel = mergeGeometries([pole, arm])!
+  const head = new THREE.BoxGeometry(0.34, 0.12, 0.72).translate(0, 7.36, 1.55)
+  const poles = new THREE.InstancedMesh(steel, lam(0x3a3c40), n)
+  const heads = new THREE.InstancedMesh(head, glow(0xffd7a0, 1.1), n)
+  const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+  const pools = new THREE.InstancedMesh(poolGeo, lampPoolMaterial(0xffc58a, 0.12), n)
+  const m = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const up = new THREE.Vector3(0, 1, 0)
+  const r = rng(29)
+  pts.forEach(([x, z, yaw], i) => {
+    q.setFromAxisAngle(up, yaw)
+    m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(1, 0.92 + r() * 0.16, 1))
+    poles.setMatrixAt(i, m)
+    heads.setMatrixAt(i, m)
+    const s = 15 + r() * 5
+    m.compose(new THREE.Vector3(x + Math.sin(yaw) * 1.6, 0.15, z + Math.cos(yaw) * 1.6), q, new THREE.Vector3(s, 1, s))
+    pools.setMatrixAt(i, m)
+  })
+  for (const o of [poles, heads, pools]) {
+    o.frustumCulled = false
+    o.instanceMatrix.needsUpdate = true
+  }
+  pools.renderOrder = 8
+  top.add(poles, heads)
+  ground.add(pools)
+  return { top, ground }
+}
+
+/** pata de lumină a unui stâlp, pentru instanțe (discul moale, aditiv) */
+function lampPoolMaterial(hex: number, k: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.AdditiveBlending,
+    premultipliedAlpha: true,
+    uniforms: { uCol: { value: new THREE.Color(hex) }, uK: { value: k } },
+    vertexShader: /* glsl */ `varying vec2 vUv;
+      void main(){ vUv = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`,
+    fragmentShader: /* glsl */ `uniform vec3 uCol; uniform float uK; varying vec2 vUv;
+      void main(){
+        float r = length(vUv);
+        float a = uK * pow(max(0., 1. - r), 2.2);
+        gl_FragColor = vec4(uCol * a, a);
+        #include <colorspace_fragment>
+      }`,
+  })
 }

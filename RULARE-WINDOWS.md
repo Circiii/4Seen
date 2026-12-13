@@ -6,6 +6,18 @@ Ghid pentru a rula **tot 4seen pe laptopul tău**: serverul (detecția pe placa 
 
 Durează ~20–30 min, cea mai mare parte e descărcarea.
 
+Serverul de pe Mac e oprit: demo-ul rulează de acum doar la tine.
+
+## Pe scurt
+
+1. Instalezi Git for Windows, Python 3.12 și driverul NVIDIA la zi.
+2. Clonezi repo-ul și faci mediul Python cu PyTorch pe CUDA (pașii 1–2).
+3. Descarci modelele (pasul 3).
+4. Dezarhivezi `4seen-clipuri.zip` primit de la Ștefan în `videos/real/` (pasul 4).
+5. Pornești serverul: `./demo.sh` (pasul 5) și verifici http://localhost:8765.
+6. Pornești linkul public: `./public.sh 8765` într-o a doua fereastră (pasul 6).
+7. Trimiți linkul echipei, îl verifici de pe telefon și apeși „Resetează demo” înainte de prezentare.
+
 ## Ce îți trebuie
 
 - Windows 10/11, placă NVIDIA RTX, driver la zi (verifică cu `nvidia-smi` în terminal)

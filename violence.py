@@ -5,7 +5,7 @@ Sursă: huggingface.co/visionlab-ai/school-violence-detection-models, final/fina
 Arhitectura e reconstruită aici (aceleași nume de straturi ca pytorchvideo create_x3d, 16×224),
 ca să nu depindem de pytorchvideo. Intrare: 16 cadre, redimensionate direct la 224×224, RGB,
 normalizare mean 0,45 / std 0,225. Ieșire: softmax, clasa 1 = bătaie.
-Rulează implicit pe CPU (GPU-ul e ocupat de YOLO); VIOLENCE_DEVICE=mps|cuda|cpu schimbă asta.
+Rulează implicit pe GPU NVIDIA dacă există, altfel pe CPU (pe Mac GPU-ul e ocupat de YOLO); VIOLENCE_DEVICE=mps|cuda|cpu schimbă asta.
 """
 from __future__ import annotations
 
@@ -211,7 +211,8 @@ def _state_dict(path):
 
 
 def _device():
-    want = os.environ.get("VIOLENCE_DEVICE", "cpu").lower()
+    # pe NVIDIA e loc pe GPU lângă YOLO (11 ms vs ~96 ms pe CPU, aceleași probabilități); pe Mac rămâne CPU
+    want = os.environ.get("VIOLENCE_DEVICE", "cuda" if torch.cuda.is_available() else "cpu").lower()
     if want == "cuda" and torch.cuda.is_available():
         return torch.device("cuda")
     if want == "mps" and torch.backends.mps.is_available():

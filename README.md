@@ -4,7 +4,9 @@
 
 HACKSTAGE 2026 · Live & Festivals · cod scris integral la eveniment. Nu este software oficial BP.
 
-### ▶ [Deschide demo-ul live](https://telecommunications-studios-lambda-textiles.trycloudflare.com)
+### ▶ [Deschide demo-ul live](https://texts-paint-merger-trace.trycloudflare.com)
+
+> **Notă:** linkul de demo din submisie (`telecommunications-studios-lambda-textiles.trycloudflare.com`) nu mai funcționează. Tunelul Cloudflare care expune serverul de pe laptop s-a resetat, iar tunelurile rapide primesc la fiecare pornire o adresă nouă, aleatorie. Aplicația și codul sunt aceleași; demo-ul live e acum la https://texts-paint-merger-trace.trycloudflare.com.
 
 Centrul de comandă rulează acum, cu șase camere Beach, Please! analizate în timp real pe GPU. Apasă „Incident de test” ca să vezi tot lanțul: detecție, alocarea echipei, ruta pe hartă și alerta pe telefonul medicului.
 

@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PORT="${1:-8770}"
-command -v cloudflared >/dev/null || { echo "Lipsește cloudflared: brew install cloudflared"; exit 1; }
-LOG="$(mktemp -t 4seen-tunel)"
+command -v cloudflared >/dev/null || { echo "Lipsește cloudflared: brew install cloudflared (Mac) sau winget install --id Cloudflare.cloudflared (Windows)"; exit 1; }
+LOG="$(mktemp "${TMPDIR:-/tmp}/4seen-tunel.XXXXXX")"
 rm -f .public_url
 cloudflared tunnel --no-autoupdate --url "http://localhost:$PORT" >"$LOG" 2>&1 &
 PID=$!

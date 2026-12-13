@@ -1,8 +1,6 @@
-import { useMemo } from "react"
+import { lazy, Suspense, useMemo } from "react"
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react"
-import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts"
 import AnimatedTabs from "@/components/ui/animated-tabs"
-import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import { useStore } from "@/lib/store"
 import type { Mode } from "@/lib/types"
 import { clockAt, minuteNow, useHistory } from "./history"
@@ -27,13 +25,10 @@ const WHY: Record<string, (v: number) => string> = {
 /** cât istoric arătăm înainte de „Acum” (minute) */
 const PAST = 30
 
-const config = {
-  past: { label: "Până acum", color: "var(--bp-ink)" },
-  fc: { label: "Prognoză", color: "var(--bp-ink)" },
-  hot: { label: "Vârf", color: "var(--bp-gold)" },
-} satisfies ChartConfig
+// graficul (recharts) se încarcă separat: e jumătate din codul paginii și nu trebuie pentru primul ecran
+const RiskChart = lazy(() => import("./RiskChart"))
 
-type Row = { t: number; past?: number; fc?: number; hot?: number }
+export type Row = { t: number; past?: number; fc?: number; hot?: number }
 
 /**
  * „Risc medical”, analogul „On-time performance” din referință: cifra mare e riscul maxim de acum,
@@ -110,10 +105,6 @@ export function RiskCard() {
   const value = d.value ?? 0
   const int = Math.floor(value + 1e-9)
   const dec = Math.floor((value - int) * 10 + 1e-6)
-  const xTicks: number[] = []
-  for (let t = Math.ceil(d.x0 / 15) * 15; t <= d.x1; t += 15) xTicks.push(t)
-  const yTicks = [0, 1, 2, 3].map((k) => Math.round(((d.yMax * (k + 1)) / 4) * 10) / 10)
-  const peakFrac = d.peak ? (d.peak.t - d.x0) / (d.x1 - d.x0) : 0
 
   return (
     <section className="glass px-5 pt-3.5 pb-2.5" aria-label={live ? "Densitatea maximă" : "Risc medical"}>
@@ -162,61 +153,9 @@ export function RiskCard() {
           Nicio cameră live. Adăugați una ca să vedeți densitatea
         </div>
       ) : (
-      <ChartContainer config={config} className="mt-2 aspect-auto h-[136px] w-full" initialDimension={{ width: 280, height: 136 }}>
-        <LineChart data={d.rows} margin={{ top: 18, right: 0, bottom: 0, left: 0 }}>
-          <CartesianGrid vertical={false} stroke="rgb(255 255 255 / 0.07)" />
-          <XAxis
-            dataKey="t"
-            type="number"
-            domain={[d.x0, d.x1]}
-            ticks={xTicks}
-            tickFormatter={(t: number) => clockAt(histMode, t)}
-            tickLine={false}
-            axisLine={false}
-            tickMargin={8}
-            fontSize={10.5}
-            allowDataOverflow
-          />
-          <YAxis
-            orientation="right"
-            domain={[0, d.yMax]}
-            ticks={yTicks}
-            tickFormatter={(v: number) => v.toLocaleString("ro-RO")}
-            tickLine={false}
-            axisLine={false}
-            width={26}
-            fontSize={10.5}
-            allowDataOverflow
-          />
-          <ReferenceLine y={CRIT} stroke="rgb(255 255 255 / 0.5)" strokeDasharray="5 4" />
-          <ReferenceLine
-            x={d.now}
-            stroke="rgb(255 255 255 / 0.45)"
-            strokeDasharray="1.5 3"
-            label={{ value: "Acum", position: "top", fill: "var(--bp-ink)", fontSize: 11, offset: 6 }}
-          />
-          <Line dataKey="past" type="monotone" stroke="var(--color-past)" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
-          <Line dataKey="fc" type="monotone" stroke="var(--color-fc)" strokeOpacity={0.75} strokeWidth={1.6} strokeDasharray="1.5 4" strokeLinecap="round" dot={false} connectNulls isAnimationActive={false} />
-          <Line dataKey="hot" type="monotone" stroke="var(--color-hot)" strokeWidth={2} dot={false} isAnimationActive={false} />
-          {d.peak && (
-            <ReferenceDot
-              x={d.peak.t}
-              y={d.peak.v}
-              r={3.5}
-              fill="var(--bp-gold)"
-              stroke="none"
-              label={{
-                value: `Vârf · ${clockAt("demo", d.peak.t)}`,
-                position: peakFrac > 0.72 ? "left" : d.peak.v > d.yMax * 0.7 ? "bottom" : "top",
-                fill: "var(--bp-gold)",
-                fontSize: 11,
-                offset: 8,
-              }}
-            />
-          )}
-          {d.nowV != null && <ReferenceDot x={d.now} y={d.nowV} r={4} fill="var(--bp-ink)" stroke="none" />}
-        </LineChart>
-      </ChartContainer>
+      <Suspense fallback={<div className="mt-2 h-[136px] w-full" />}>
+        <RiskChart rows={d.rows} x0={d.x0} x1={d.x1} now={d.now} nowV={d.nowV} peak={d.peak} yMax={d.yMax} crit={CRIT} histMode={histMode} />
+      </Suspense>
       )}
     </section>
   )

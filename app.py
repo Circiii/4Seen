@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import csv
+import gzip
 import io
 import ipaddress
 import itertools
@@ -59,6 +60,42 @@ async def no_cache(request, call_next):
     if p == "/" or p.startswith("/echipa") or p == "/camera" or p.endswith(".html"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
+
+ASSETS = os.path.join(HERE, "static", "app", "assets")
+_GZ: dict[str, tuple[float, bytes]] = {}  # fișier -> (mtime, gzip): comprimat o singură dată
+_ZIP_TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+              ".json": "application/json"}
+
+
+def _gzip_asset(path):
+    m = os.path.getmtime(path)
+    hit = _GZ.get(path)
+    if hit is None or hit[0] != m:
+        with open(path, "rb") as fh:
+            hit = _GZ[path] = (m, gzip.compress(fh.read(), 6))
+    return hit[1]
+
+
+@app.middleware("http")
+async def assets(request, call_next):
+    """Codul interfeței (static/app/assets, nume cu hash): comprimat (4x mai puțin de descărcat, mai ales prin tunel)
+    și ținut în cache-ul browserului pentru totdeauna (un build nou are alte nume)."""
+    p = request.url.path
+    if not p.startswith("/static/app/assets/"):
+        return await call_next(request)
+    name = p[len("/static/app/assets/"):]
+    path = os.path.join(ASSETS, name)
+    if "/" in name or name.startswith(".") or not os.path.isfile(path):
+        return await call_next(request)
+    cache = {"Cache-Control": "public, max-age=31536000, immutable"}
+    kind = _ZIP_TYPES.get(os.path.splitext(name)[1])
+    if kind and "gzip" in request.headers.get("accept-encoding", ""):
+        body = await asyncio.to_thread(_gzip_asset, path)
+        return Response(body, media_type=kind, headers=cache | {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+    resp = await call_next(request)
+    resp.headers.update(cache)
+    return resp
+
 
 graph = SiteGraph()
 risk_model = RiskModel()

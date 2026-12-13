@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { DeviceRotateIcon } from "@phosphor-icons/react"
+import { ChevronDown, CircleAlert, SwitchCamera } from "lucide-react"
 import { Wordmark } from "@/components/wordmark"
 
 /** Telefonul ca și cameră: trimite cadre JPEG la laptop, prin Wi-Fi, ~15 pe secundă (WebSocket sau, pe iPhone, HTTPS). */
@@ -9,10 +10,11 @@ const LOCAL = /^(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)$/.test(location.host
 const FPS = LOCAL ? 15 : 10
 const WIDTH = 720 // detectorul lucrează oricum la 640 px; cadre mai mici = mai puține întârzieri pe Wi-Fi
 const MAX_BUFFER = 200_000 // dacă rețeaua nu ține pasul, sărim cadre în loc să adunăm întârziere
-const CONSTRAINTS: MediaStreamConstraints = {
-  video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } },
+type Facing = "environment" | "user"
+const constraints = (f: Facing): MediaStreamConstraints => ({
+  video: { facingMode: { ideal: f }, width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } },
   audio: false,
-}
+})
 
 type Phase = "start" | "live" | "error"
 /** cum stă telefonul fizic, după senzorul de orientare: vertical, rotit spre stânga (ccw) sau spre dreapta (cw) */
@@ -84,6 +86,11 @@ export function CameraApp() {
   const idRef = useRef(id)
   const [dev] = useState(devKey)
   const [transport, setTransport] = useState<"ws" | "http">("ws")
+  // camera din spate filmează mulțimea; cea din față rămâne la îndemână pentru test
+  const [facing, setFacing] = useState<Facing>("environment")
+  const facingRef = useRef<Facing>("environment")
+  const flipRef = useRef<(f: Facing) => Promise<boolean>>(async () => false)
+  const [flipping, setFlipping] = useState(false)
 
   useEffect(() => {
     fetch("/api/init")
@@ -122,7 +129,7 @@ export function CameraApp() {
     }
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia(CONSTRAINTS)
+      stream = await navigator.mediaDevices.getUserMedia(constraints(facingRef.current))
     } catch {
       setError("Telefonul nu a dat acces la cameră. Permiteți camera pentru această pagină și încercați din nou.")
       setPhase("error")
@@ -321,7 +328,7 @@ export function CameraApp() {
       const track = stream.getVideoTracks()[0]
       if (track && track.readyState === "live") return
       try {
-        stream = await navigator.mediaDevices.getUserMedia(CONSTRAINTS)
+        stream = await navigator.mediaDevices.getUserMedia(constraints(facingRef.current))
         video.srcObject = stream
         await video.play().catch(() => {})
       } catch {
@@ -329,6 +336,21 @@ export function CameraApp() {
       }
     }
     document.addEventListener("visibilitychange", onVisible)
+
+    // comutare față/spate fără să închidem conexiunea: doar sursa video se schimbă
+    flipRef.current = async (f: Facing) => {
+      if (!alive) return false
+      try {
+        const next = await navigator.mediaDevices.getUserMedia(constraints(f))
+        stream.getTracks().forEach((t) => t.stop())
+        stream = next
+        video.srcObject = next
+        await video.play().catch(() => {})
+        return true
+      } catch {
+        return false
+      }
+    }
 
     stopRef.current = () => {
       alive = false
@@ -346,7 +368,21 @@ export function CameraApp() {
       }
       setConnected(false)
       setStats(null)
+      flipRef.current = async () => false
     }
+  }
+
+  function pickFacing(f: Facing) {
+    facingRef.current = f
+    setFacing(f)
+  }
+
+  async function flip() {
+    if (flipping) return
+    const f: Facing = facingRef.current === "environment" ? "user" : "environment"
+    setFlipping(true)
+    if (await flipRef.current(f)) pickFacing(f)
+    setFlipping(false)
   }
 
   function stop() {
@@ -357,42 +393,118 @@ export function CameraApp() {
 
   const zoneName = zones[zone] || zone
   const n = stats ? stats.count || stats.persons : null
+  const needsTurn = !force && (tilt === "unknown" ? portrait : tilt === "portrait")
+  const state = !connected ? "conn" : needsTurn ? "pause" : "live"
 
   return (
     <div className="team-app relative h-dvh overflow-hidden bg-bp-bg text-ink">
-      <video ref={videoRef} playsInline muted className={`absolute inset-0 size-full object-cover ${phase === "live" ? "" : "hidden"}`} />
+      <video
+        ref={videoRef}
+        playsInline
+        muted
+        className={`absolute inset-0 size-full object-cover ${phase === "live" ? "" : "hidden"} ${facing === "user" ? "-scale-x-100" : ""}`}
+      />
 
       {phase !== "live" && (
-        <main className="flex h-full flex-col overflow-y-auto px-[max(20px,env(safe-area-inset-left))] pt-[max(20px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
-          <Wordmark />
-          <div className="mt-auto w-full md:mx-auto md:max-w-[560px]">
-            <h1 className="team-title text-[56px] leading-[0.9] landscape:text-[40px]">Camera pentru 4seen</h1>
-            <p className="mt-3 text-[15px] leading-snug text-ink-2">
-              Telefonul trimite imaginea la centrul de comandă. Acolo apar oamenii din cadru, densitatea, sensul de mers și alertele.
-            </p>
-            <label className="mt-6 block text-[13px] text-ink-3" htmlFor="zone">
-              Ce filmează telefonul
-            </label>
-            <select
-              id="zone"
-              value={zone}
-              onChange={(e) => setZone(e.target.value)}
-              className="mt-1.5 h-12 w-full rounded-[10px] border border-edge-2 bg-s2 px-3 text-[16px]"
+        <main className="flex h-full flex-col gap-5 overflow-y-auto px-[max(20px,env(safe-area-inset-left))] pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))]">
+          <header className="flex h-11 shrink-0 items-center justify-between">
+            <Wordmark />
+            <span className="flex h-8 items-center gap-2 rounded-full border border-edge-2 bg-s1 px-3 text-[13px] font-semibold tnum">
+              <span className="size-1.5 rounded-full bg-ink-3" />
+              {id.toUpperCase()}
+            </span>
+          </header>
+
+          <div className="flex w-full flex-1 flex-col justify-end gap-5 md:mx-auto md:max-w-[560px]">
+            {/* vizorul: arată cum se ține telefonul, înainte să pornească ceva */}
+            <figure
+              className={`relative aspect-video w-full shrink-0 overflow-hidden rounded-[16px] border border-edge-2 bg-s1 landscape:hidden ${phase === "error" ? "hidden" : ""}`}
             >
-              {Object.keys(zones).length === 0 && <option value={zone}>{zone}</option>}
-              {Object.entries(zones).map(([k, name]) => (
-                <option key={k} value={k}>
-                  {name}
-                </option>
+              <div className="absolute inset-5 rounded-[6px] border border-dashed border-edge" />
+              {[
+                "top-3 left-3 border-t-2 border-l-2 rounded-tl-[10px]",
+                "top-3 right-3 border-t-2 border-r-2 rounded-tr-[10px]",
+                "bottom-3 left-3 border-b-2 border-l-2 rounded-bl-[10px]",
+                "bottom-3 right-3 border-b-2 border-r-2 rounded-br-[10px]",
+              ].map((c) => (
+                <span key={c} className={`absolute size-5 border-go ${c}`} />
               ))}
-            </select>
-            {phase === "error" && <p className="mt-4 text-[14px] leading-snug text-crit">{error}</p>}
-            <p className="mt-4 flex items-start gap-2 text-[14px] leading-snug text-ink-2">
-              <DeviceRotateIcon className="mt-0.5 size-4 shrink-0 text-go" aria-hidden />
-              Țineți telefonul orizontal, nemișcat și cât mai sus, cu mulțimea în cadru. Merge și cu rotirea ecranului blocată.
-            </p>
-            <button onClick={start} className="mt-4 h-16 w-full rounded-[12px] bg-go text-[18px] font-bold text-black active:bg-go/80">
-              Pornește camera
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
+                <DeviceRotateIcon className="size-9 text-go" aria-hidden />
+                <span className="text-[13px] font-semibold text-ink-2">Orizontal, nemișcat, cât mai sus</span>
+              </div>
+              <figcaption className="absolute bottom-7 left-7 max-w-[60%] truncate text-[12px] font-semibold text-ink-3">{zoneName}</figcaption>
+              {area && <span className="absolute right-7 bottom-7 text-[12px] font-semibold text-ink-3 tnum">{area} m²</span>}
+            </figure>
+
+            <div>
+              <h1 className="team-title text-[52px] leading-[0.88] landscape:text-[40px]">Camera pentru 4seen</h1>
+              <p className="mt-2.5 text-[15px] leading-snug text-ink-2">
+                Telefonul trimite imaginea la centrul de comandă. Acolo apar oamenii din cadru, densitatea și alertele.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-4 rounded-[16px] border border-edge bg-s1 p-4">
+              <div>
+                <label className="block text-[13px] font-semibold text-ink-2" htmlFor="zone">
+                  Ce filmează telefonul
+                </label>
+                <div className="relative mt-2">
+                  <select
+                    id="zone"
+                    value={zone}
+                    onChange={(e) => setZone(e.target.value)}
+                    className="h-12 w-full appearance-none rounded-[12px] border border-edge-2 bg-s2 pr-11 pl-3.5 text-[16px] font-medium text-ink outline-none focus-visible:border-go"
+                  >
+                    {Object.keys(zones).length === 0 && <option value={zone}>{zone}</option>}
+                    {Object.entries(zones).map(([k, name]) => (
+                      <option key={k} value={k}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-3.5 size-5 -translate-y-1/2 text-ink-2" />
+                </div>
+              </div>
+              <div>
+                <span className="block text-[13px] font-semibold text-ink-2" id="facing">
+                  Camera folosită
+                </span>
+                <div role="radiogroup" aria-labelledby="facing" className="mt-2 grid h-12 grid-cols-2 gap-1 rounded-[12px] border border-edge-2 bg-s2 p-1">
+                  {(
+                    [
+                      ["environment", "Spate"],
+                      ["user", "Față"],
+                    ] as const
+                  ).map(([f, label]) => (
+                    <button
+                      key={f}
+                      role="radio"
+                      aria-checked={facing === f}
+                      onClick={() => pickFacing(f)}
+                      className={`rounded-[9px] text-[15px] font-semibold transition-colors ${
+                        facing === f ? "bg-ink text-bp-bg" : "text-ink-2 active:bg-s3"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {phase === "error" && (
+              <p role="alert" className="flex items-start gap-2.5 rounded-[12px] border border-crit/40 bg-alert px-3.5 py-3 text-[14px] leading-snug text-ink">
+                <CircleAlert className="mt-0.5 size-4 shrink-0 text-crit" aria-hidden />
+                {error}
+              </p>
+            )}
+
+            <button
+              onClick={start}
+              className="h-14 w-full shrink-0 rounded-[12px] bg-go text-[18px] font-bold text-black transition-transform active:scale-[0.98]"
+            >
+              {phase === "error" ? "Încearcă din nou" : "Pornește camera"}
             </button>
           </div>
         </main>
@@ -400,35 +512,8 @@ export function CameraApp() {
 
       {phase === "live" && (
         <>
-          {/* orizontal: etichete mici în colțuri, ca imaginea să rămână cât mai mare */}
-          <div className="absolute top-[max(10px,env(safe-area-inset-top))] left-[max(12px,env(safe-area-inset-left))] flex items-center gap-2 rounded-[8px] bg-black/70 px-3 py-1.5 text-[13px]">
-            <span className={`size-2 rounded-[2px] ${connected ? "bg-crit" : "bg-warn"}`} />
-            <span className="font-semibold">{connected ? "Live" : "Se conectează…"}</span>
-            <span className="text-ink-2">
-              {id.toUpperCase()} · {zoneName}
-              {transport === "http" ? " · HTTPS" : ""}
-            </span>
-          </div>
-          <div className="absolute bottom-[max(10px,env(safe-area-inset-bottom))] left-[max(12px,env(safe-area-inset-left))] flex items-end gap-3 rounded-[8px] bg-black/70 px-3 py-2">
-            <div>
-              <div className="text-[11px] text-ink-3">Oameni în cadru</div>
-              <div className="team-title text-[36px] leading-none">{n ?? "—"}</div>
-            </div>
-            <div className="pb-0.5 text-[11px] leading-snug text-ink-3">
-              Trimite {sent} cadre/s
-              <br />
-              Analizează {stats ? stats.fps.toFixed(1) : "—"} cadre/s
-            </div>
-          </div>
-          <button
-            onClick={stop}
-            className="absolute right-[max(12px,env(safe-area-inset-right))] bottom-[max(10px,env(safe-area-inset-bottom))] h-11 rounded-[10px] border border-edge-2 bg-black/70 px-5 text-[15px] font-semibold active:bg-s2"
-          >
-            Oprește
-          </button>
-
-          {!force && (tilt === "unknown" ? portrait : tilt === "portrait") && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/85 px-8 text-center">
+          {needsTurn && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-black/85 px-8 text-center">
               <DeviceRotateIcon className="size-14 text-go" aria-hidden />
               <h2 className="team-title text-[44px] leading-[0.9]">Întoarceți telefonul orizontal</h2>
               <p className="text-[15px] leading-snug text-ink-2">
@@ -444,7 +529,7 @@ export function CameraApp() {
                       forceRef.current = true
                       setForce(true)
                     }}
-                    className="h-11 rounded-[10px] border border-edge-2 bg-black/70 px-5 text-[15px] font-semibold active:bg-s2"
+                    className="h-12 rounded-[12px] border border-edge-2 bg-s2 px-5 text-[15px] font-semibold active:bg-s3"
                   >
                     Trimite vertical
                   </button>
@@ -452,6 +537,49 @@ export function CameraApp() {
               )}
             </div>
           )}
+
+          {/* comenzile stau deasupra mesajului de rotire, ca „Oprește” să meargă și pe vertical */}
+          <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 px-[max(12px,env(safe-area-inset-left))] pt-[max(10px,env(safe-area-inset-top))]">
+            <div className="flex h-10 min-w-0 items-center gap-2 rounded-full border border-edge bg-black/70 px-3.5 text-[13px] backdrop-blur-md">
+              <span
+                className={`size-2 shrink-0 rounded-full ${state === "live" ? "animate-pulse bg-crit" : state === "conn" ? "bg-warn" : "bg-ink-3"}`}
+              />
+              <span className="shrink-0 font-semibold">{state === "live" ? "Live" : state === "conn" ? "Se conectează…" : "Pauză"}</span>
+              <span className="truncate text-ink-2">
+                {id.toUpperCase()} · {zoneName}
+                {transport === "http" ? " · HTTPS" : ""}
+              </span>
+            </div>
+            <button
+              onClick={flip}
+              disabled={flipping}
+              aria-label={facing === "environment" ? "Treci pe camera din față" : "Treci pe camera din spate"}
+              className="grid size-11 shrink-0 place-items-center rounded-full border border-edge-2 bg-black/70 backdrop-blur-md transition-transform active:scale-95 disabled:opacity-50"
+            >
+              <SwitchCamera className="size-5" />
+            </button>
+          </div>
+
+          <div className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 px-[max(12px,env(safe-area-inset-left))] pb-[max(12px,env(safe-area-inset-bottom))]">
+            <div className="flex items-end gap-3 rounded-[14px] border border-edge bg-black/70 px-3.5 py-2.5 backdrop-blur-md">
+              <div>
+                <div className="text-[11px] font-semibold whitespace-nowrap text-ink-3">Oameni în cadru</div>
+                <div className="team-title text-[38px] leading-none tnum">{n ?? "—"}</div>
+              </div>
+              <div className="pb-1 text-[11px] leading-snug whitespace-nowrap text-ink-2">
+                Trimite <span className="font-semibold text-ink tnum">{sent}</span> cadre/s
+                <br />
+                Analizează <span className="font-semibold text-ink tnum">{stats ? stats.fps.toFixed(1) : "—"}</span> cadre/s
+              </div>
+            </div>
+            <button
+              onClick={stop}
+              className="flex h-12 shrink-0 items-center gap-2 rounded-[12px] border border-edge-2 bg-black/70 px-4 text-[15px] font-semibold backdrop-blur-md transition-transform active:scale-[0.97]"
+            >
+              <span className="size-3 rounded-[3px] bg-crit" aria-hidden />
+              Oprește
+            </button>
+          </div>
         </>
       )}
     </div>

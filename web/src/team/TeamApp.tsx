@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { BellRing, Check, CctvOff, MapPin, WifiOff } from "lucide-react"
+import { BellRing, Check, CctvOff, CircleAlert, MapPin, WifiOff } from "lucide-react"
 import { SiteMap } from "@/lib/sitemap"
 import { useStore } from "@/lib/store"
 import { ACK_WINDOW, ago, mmss, ROLE, TYPE_HINT, TYPE_LABEL, TYPE_TONE } from "@/lib/format"
@@ -28,7 +28,33 @@ const STATUS: Partial<Record<IncStatus, string>> = {
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
-const act = (a: string) => fetch(`/api/team/${TID}/${a}`, { method: "POST" }).catch(() => {})
+/** trimite acțiunea și spune dacă serverul a primit-o; fără răspuns în 6 s o considerăm netrimisă */
+const act = (a: string) =>
+  fetch(`/api/team/${TID}/${a}`, { method: "POST", signal: AbortSignal.timeout?.(6000) })
+    .then(async (r) => r.ok && (await r.json().catch(() => ({}))).ok !== false)
+    .catch(() => false)
+
+/** pașii unei alerte, ca echipa să vadă unde se află */
+const STEPS: [IncStatus, string][] = [
+  ["alocat", "Alocat"],
+  ["în drum", "În drum"],
+  ["la fața locului", "Pe loc"],
+  ["rezolvat", "Rezolvat"],
+]
+
+function Steps({ status, tone }: { status: IncStatus; tone: string }) {
+  const at = Math.max(0, STEPS.findIndex(([k]) => k === status))
+  return (
+    <ol className="grid grid-cols-4 gap-1.5" aria-label="Pașii alertei">
+      {STEPS.map(([k, label], n) => (
+        <li key={k} aria-current={n === at ? "step" : undefined} className="flex flex-col gap-1.5">
+          <span className={`h-1 rounded-full ${n < at ? "bg-go/60" : n === at ? (at === 0 ? tone : "bg-go") : "bg-s3"}`} />
+          <span className={`text-[12px] font-semibold ${n === at ? "text-ink" : n < at ? "text-ink-2" : "text-ink-3"}`}>{label}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** cifre cu lățime fixă, ca timpul să nu sară când se schimbă (League Gothic nu are tnum) */
@@ -114,6 +140,8 @@ export function TeamApp() {
   const [armed, setArmed] = useState(false)
   const [flash, setFlash] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [done, setDone] = useState<{ id: string; at: number } | null>(null)
   const lastInc = useRef<string | null>(null)
 
   const t = teams[TID]
@@ -198,6 +226,28 @@ export function TeamApp() {
     addEventListener("resize", frame)
     return () => { ro.disconnect(); removeEventListener("resize", frame) }
   }, [frame])
+
+  async function send(a: string) {
+    if (busy) return
+    const id = i?.id
+    setBusy(true)
+    setFailed(false)
+    buzz(30)
+    const ok = await act(a)
+    setBusy(false)
+    if (!ok) {
+      setFailed(true)
+      buzz([60, 60, 60])
+      return
+    }
+    if (a === "rezolvat" && id) setDone({ id, at: Date.now() })
+  }
+  useEffect(() => setFailed(false), [i?.id, i?.status])
+  useEffect(() => {
+    if (!done) return
+    const k = setTimeout(() => setDone(null), 10000)
+    return () => clearTimeout(k)
+  }, [done])
 
   const arm = () => {
     if (armed) return
@@ -293,6 +343,14 @@ export function TeamApp() {
                           : "Alertele apar aici, cu locul exact și drumul cel mai rapid."}
                   </p>
                 </div>
+                {ready && t && done && !moving && (
+                  <p className="flex items-center gap-2.5 rounded-[12px] border border-go/30 bg-go/10 px-3.5 py-3 text-[14px] font-semibold">
+                    <Check className="size-5 shrink-0 text-go" />
+                    <span>
+                      Alerta <span className="tnum">{done.id}</span> e închisă. Mulțumim!
+                    </span>
+                  </p>
+                )}
                 {ready && t && (armed ? (
                   <p className="flex items-center gap-2 border-t border-edge pt-3 text-[13px] text-ink-2">
                     <Check className="size-4 text-go" />
@@ -322,6 +380,8 @@ export function TeamApp() {
                   <span className="text-ink-3 tnum">{i.id}</span>
                   <span className="ml-auto text-ink-3 tnum">acum {ago(i.ts)}</span>
                 </p>
+
+                <Steps status={i.status} tone={tone === "crit" ? "bg-crit" : "bg-warn"} />
 
                 <div>
                   <h1 className={`team-title text-[56px] leading-[0.86] ${toneText}`}>{TYPE_LABEL[i.type]}</h1>
@@ -390,20 +450,16 @@ export function TeamApp() {
                   <div className="flex gap-2">
                     {action === "preiau" && (
                       <button
-                        onClick={() => act("refuz")}
-                        className="h-[60px] w-[92px] shrink-0 rounded-[12px] border border-edge-2 bg-s2 text-[15px] font-semibold text-ink-2 transition-transform active:scale-[0.98]"
+                        disabled={busy || !online}
+                        onClick={() => send("refuz")}
+                        className="h-[60px] w-[92px] shrink-0 rounded-[12px] border border-edge-2 bg-s2 text-[15px] font-semibold text-ink-2 transition-transform active:scale-[0.98] disabled:opacity-50"
                       >
                         Nu pot
                       </button>
                     )}
                     <button
-                      disabled={busy}
-                      onClick={() => {
-                        setBusy(true)
-                        setTimeout(() => setBusy(false), 1200)
-                        buzz(30)
-                        act(action)
-                      }}
+                      disabled={busy || !online}
+                      onClick={() => send(action)}
                       className="relative h-[60px] flex-1 overflow-hidden rounded-[12px] bg-go text-black transition-transform active:scale-[0.98] disabled:opacity-60"
                     >
                       {ackLeft != null && (
@@ -413,7 +469,7 @@ export function TeamApp() {
                           style={{ width: `${(1 - ackLeft / ACK_WINDOW) * 100}%` }}
                         />
                       )}
-                      <span className="relative text-[18px] font-bold">{label}</span>
+                      <span className="relative text-[18px] font-bold">{busy ? "Se trimite…" : label}</span>
                       {ackLeft != null && (
                         <span className="absolute top-1/2 right-4 -translate-y-1/2 text-[15px] font-semibold text-black/70 tnum">
                           {mmss(ackLeft)}
@@ -421,9 +477,19 @@ export function TeamApp() {
                       )}
                     </button>
                   </div>
-                  {ackLeft != null && (
+                  {failed ? (
+                    <p role="alert" className="flex items-center justify-center gap-2 text-[13px] font-semibold text-crit">
+                      <CircleAlert className="size-4 shrink-0" />
+                      Nu s-a trimis. Verifică semnalul și apasă din nou.
+                    </p>
+                  ) : !online ? (
+                    <p className="flex items-center justify-center gap-2 text-[13px] font-semibold text-warn">
+                      <WifiOff className="size-4 shrink-0" />
+                      Fără conexiune: butoanele revin când apare semnalul.
+                    </p>
+                  ) : ackLeft != null ? (
                     <p className="text-center text-[12px] text-ink-3">Fără confirmare, alerta trece la altă echipă.</p>
-                  )}
+                  ) : null}
                 </div>
               </motion.div>
             )}

@@ -6,7 +6,7 @@ import * as THREE from "three"
 import type { Pt } from "@/lib/types"
 import type { RouteLine } from "../model"
 import { g2l } from "./coords"
-import type { Shared } from "./festival"
+import type { Shared } from "./site"
 import { INK, RED } from "./look"
 
 const KIND = { go: 0, naive: 1, move: 2 } as const

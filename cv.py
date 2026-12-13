@@ -274,6 +274,7 @@ class Camera(threading.Thread):
         self.turb_base = None
         self.turb_hot = 0.0
         self.turb_alert_t = 0.0
+        self.turb_seen_t = 0.0  # ultima clipă cu mulțimea agitată (turb_hot > 1 s), chiar fără alertă
         self.turb_sens = 3.0
         self.turb_ref = 2.0  # nivel absolut „mulțime normală” (presiune normalizată la înălțimea persoanelor)
         self.turb_cluster = 3  # celule vecine fierbinți minime pentru alertă
@@ -958,9 +959,11 @@ class Camera(threading.Thread):
                             close = (d / h, (x1 + x2 + u1 + u2) / 4, (y1 + y2 + v1 + v2) / 4)
                 # fără lovitura pe schelet ca și condiție: X3D nu trece de prag la dansul din fața scenei,
                 # iar lovitura pe schelet rata majoritatea bătăilor (eval/violence_eval.py).
-                # În mosh pit modelul vede „bătaie”: dacă tocmai am semnalat turbulență pe cameră, ea acoperă incidentul.
+                # În mosh pit modelul vede „bătaie”: cât timp mulțimea e agitată (sau tocmai am semnalat turbulență),
+                # turbulența acoperă incidentul. Doar „30 s după alertă” nu ajungea: turbulența se repetă abia după 45 s,
+                # iar clipul demo de mosh pit (27 s, în buclă) dădea CONFLICT fals în pauza dintre ele.
                 if self.vp_hits >= 2 and close and time.time() - self.vp_alert_t > 20 \
-                        and now - self.turb_alert_t > 30 and self._armed(time.time()):
+                        and now - self.turb_alert_t > 30 and now - self.turb_seen_t > 15 and self._armed(time.time()):
                     self.vp_alert_t = time.time()
                     W, H = self.frame_wh if hasattr(self, "frame_wh") else (1, 1)
                     mx, my = close[1] / max(W, 1), close[2] / max(H, 1)
@@ -1058,6 +1061,8 @@ class Camera(threading.Thread):
             self.turb_hot += 1 / max(self.fps, 5)
         else:
             self.turb_hot = max(0.0, self.turb_hot - 0.5 / max(self.fps, 5))
+        if self.turb_hot > 1.0:
+            self.turb_seen_t = now
         if self.turb_hot > 3.0 and now - self.turb_alert_t > 45 and self._armed(now):
             self.turb_alert_t = now
             iy, ix = np.unravel_index(np.argmax(pressure), pressure.shape)

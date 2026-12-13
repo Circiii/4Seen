@@ -74,7 +74,7 @@ async def main(a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
-    ap.add_argument("--port", type=int, default=8797)
+    ap.add_argument("--port", type=int, default=8801)
     ap.add_argument("--cid", default="sim1")
     ap.add_argument("--zone", default="main")
     ap.add_argument("--area", default="40")

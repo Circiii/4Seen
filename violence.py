@@ -26,6 +26,14 @@ MEAN, STD = 0.45, 0.225
 # (AUC 0,965 pe RWF-2000 val; pe 3 s scade la 0,954). Peste 0,8: precizie 0,97 pe RWF, 0 secunde pe festival.
 SPAN_S = 4.0
 THRESHOLD = 0.8
+# cap antrenat de noi peste trăsăturile X3D (scripts/train_violence.py): RWF-2000 train + festival + mosh pit
+# + clipuri de telefon. Dacă fișierul există, el dă P(bătaie) și pragul; VIOLENCE_HEAD=0 revine la capul original.
+HEAD = os.path.join(HERE, "models", "violence_head.npz")
+_HEAD = None
+if os.path.exists(HEAD) and os.environ.get("VIOLENCE_HEAD", "1") != "0":
+    with np.load(HEAD) as _d:
+        _HEAD = {k: _d[k].astype(np.float32) for k in _d.files}
+    THRESHOLD = float(_HEAD["thr"])
 _MODEL = None
 _DEV = None
 _LOCK = threading.Lock()
@@ -181,6 +189,15 @@ class X3D(nn.Module):
             x = b(x)
         return x
 
+    def features(self, x):
+        """→ (trăsături 2048 mediate pe poziții, P(bătaie) a capului original), pentru capul antrenat de noi."""
+        for b in self.blocks[:-1]:
+            x = b(x)
+        head = self.blocks[-1]
+        z = head.pool(x)  # B,2048,t,h,w
+        p = torch.softmax(head.proj(z.flatten(2).transpose(1, 2)), dim=-1).mean(1)[:, 1]
+        return z.flatten(2).mean(2), p
+
 
 # ---------- încărcare și inferență ----------
 
@@ -212,6 +229,13 @@ def _load():
     return _MODEL
 
 
+def load_cpu():
+    """O copie separată pe CPU (pentru extragerea de trăsături în procese paralele)."""
+    m = X3D()
+    m.load_state_dict(_state_dict(WEIGHTS), strict=True)
+    return m.eval()
+
+
 def preprocess(frames_bgr):
     """Listă de cadre BGR (orice mărime, orice număr) → tensor 1×3×16×224×224."""
     if len(frames_bgr) != T:  # modelul cere exact 16 cadre: eșantionare uniformă
@@ -231,5 +255,8 @@ def fight_prob(frames_bgr):
     x = preprocess(frames_bgr)
     with _LOCK:
         m = _load()
-        p = m(x.to(_DEV))[0, 1].item()
-    return float(p)
+        if _HEAD is None:
+            return float(m(x.to(_DEV))[0, 1].item())
+        f, _ = m.features(x.to(_DEV))
+    z = ((f[0].float().cpu().numpy() - _HEAD["mu"]) / _HEAD["sd"]) @ _HEAD["w"] + _HEAD["b"]
+    return float(1.0 / (1.0 + np.exp(-z)))

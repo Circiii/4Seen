@@ -150,7 +150,14 @@ def demo():
     return out
 
 
-SETS = {"urfd": urfd, "gmd": gmd, "crowd": crowd, "demo": demo}
+def bp():
+    """Beach, Please! (camerele oficiale ale festivalului, ținta demo-ului): fără căderi, orice alarmă e falsă."""
+    vids = sorted(glob.glob(os.path.join(HERE, "videos", "real", "bp_*.mp4")))
+    return [{"name": "bp/" + os.path.basename(v), "path": v, "crop": None, "hold": 0.0, "lying": [],
+             "kind": "crowd", "max_s": 600.0} for v in vids]
+
+
+SETS = {"urfd": urfd, "gmd": gmd, "crowd": crowd, "demo": demo, "bp": bp}
 
 
 _DUR = {}

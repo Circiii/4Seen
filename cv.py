@@ -169,7 +169,7 @@ class FallModel:
         return self.b.predict(X)
 
 
-KP_MIN = float(os.environ.get("FOURSEEN_KP_MIN", 0.35))
+VIS_MIN = int(os.environ.get("FOURSEEN_VIS_MIN", 3))  # articulații vizibile (>0,3) minime; în mulțime se văd doar capul și umerii
 
 
 def clean(res, H):
@@ -183,7 +183,9 @@ def clean(res, H):
     h = xyxy[:, 3] - xyxy[:, 1]
     cy = (xyxy[:, 1] + xyxy[:, 3]) / 2
     screen = (cy < 0.33 * H) & (h > 0.3 * H)
-    keep = (kc.mean(1) >= KP_MIN) & ~screen
+    if len(cy) >= 4:  # figura de pe ecranul scenei stă mult deasupra mulțimii (măsurat: 0,43 vs 0,8–0,95 din înălțime)
+        screen |= cy < np.median(cy) - 0.3 * H
+    keep = ((kc > 0.3).sum(1) >= VIS_MIN) & ~screen
     return res if keep.all() else res[np.flatnonzero(keep)]
 
 
@@ -668,6 +670,7 @@ class Camera(threading.Thread):
                 else:
                     res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
                                       imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]
+                res = clean(res, frame.shape[0])
                 self._process(frame, res, now)
                 self._violence(now)
                 self.overlay = self._overlay(frame, res, now, gen)

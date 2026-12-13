@@ -1,6 +1,9 @@
 # 4seen pe Windows cu placă NVIDIA
 
-Ghid pentru a rula demo-ul (6 camere, Beach, Please! + incidente) pe un laptop Windows cu placă NVIDIA.
+Ghid pentru a rula **tot 4seen pe laptopul tău**: serverul (detecția pe placa NVIDIA, cele 6 camere, alertele)
+și linkul public prin Cloudflare. Laptopul tău devine backend-ul: centrul de comandă, telefoanele echipelor
+și juriul se conectează toate la el, nu la Mac.
+
 Durează ~20–30 min, cea mai mare parte e descărcarea.
 
 ## Ce îți trebuie
@@ -84,17 +87,24 @@ curl -s http://localhost:8765/api/init | .venv/Scripts/python -c "import json,sy
 
 Oprire: Ctrl+C în fereastra Git Bash.
 
-## 6. Link public pentru telefoane (opțional)
+## 6. Linkul public, de pe laptopul tău
 
-Instalează cloudflared, apoi deschide o **a doua** fereastră Git Bash, în folderul `4seen`:
+Serverul din pasul 5 rămâne pornit. Instalează cloudflared, apoi deschide o **a doua** fereastră Git Bash, în folderul `4seen`:
 
 ```bash
 winget install --id Cloudflare.cloudflared
 ./public.sh 8765
 ```
 
-Scrie un link `https://….trycloudflare.com`. Codurile QR din aplicație (telefonul echipei, camera telefonului) îl folosesc automat, merg și pe date mobile.
-Centrul de comandă rămâne deschis pe laptop la http://localhost:8765.
+Scrie un link `https://….trycloudflare.com`. **Acesta e linkul 4seen de acum încolo**: duce direct la serverul de pe laptopul tău.
+
+- Trimite-l echipei. Linkul vechi, de pe Mac, nu se mai folosește.
+- Codurile QR din aplicație (telefonul echipei, camera telefonului) folosesc automat linkul nou și merg și pe date mobile.
+- Pe laptop deschizi centrul de comandă la http://localhost:8765 (fără tunel, mai rapid). Pe alte dispozitive, prin link.
+- Linkul e valabil cât timp ambele ferestre Git Bash rămân deschise. Dacă repornești `./public.sh`, linkul se schimbă și trebuie trimis din nou.
+- Laptopul să stea conectat la priză, cu ecranul pornit și fără sleep.
+
+Verifică de pe telefon, pe date mobile: deschide linkul și trebuie să vezi centrul de comandă cu camerele live.
 
 ## În timpul demo-ului
 
@@ -110,4 +120,5 @@ Centrul de comandă rămâne deschis pe laptop la http://localhost:8765.
 | `torch.cuda.is_available()` dă `False` | reinstalează torch cu linia `--index-url .../cu128` și `--force-reinstall`; actualizează driverul NVIDIA |
 | „Address already in use” | alt server e pe 8765: `./demo.sh --port 8770` și deschide http://localhost:8770 |
 | o cameră apare „Fără semnal” | clipul lipsește sau are alt nume în `videos/real/` |
+| `./public.sh` nu scrie niciun link | verifică `cloudflared --version`; închide și redeschide Git Bash după instalare, ca să-l găsească |
 | harta e neagră | așteaptă 5–10 s, se încarcă pe etape; dacă rămâne neagră, reîncarcă pagina |

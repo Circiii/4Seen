@@ -6,28 +6,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import * as F from "./festival.js";
 import * as X from "./extras.js";
 import { VENUE, NODES, EDGES, STAGES, SPOTS, EXPERIENCES, FACILITIES, AREAS, GEO_CAMPING, GEO_VENUE_PARKING } from "./data.js";
-import { pip, rng, TAU, ribbon, geom, nightColor, animated } from "./util.js";
-
-const C = h => new THREE.Color(h);
-
-/** copaci de foioase (perdeaua de pe marginea incintei) */
-function treeMesh(points, seed = 5) {
-  const r = rng(seed);
-  const crownG = new THREE.IcosahedronGeometry(1, 1); crownG.translate(0, 2.3, 0);
-  const trunkG = new THREE.CylinderGeometry(0.12, 0.18, 2, 5); trunkG.translate(0, 1, 0);
-  const crown = new THREE.InstancedMesh(crownG, new THREE.MeshLambertMaterial({ color: C("#ffffff"), flatShading: true, fog: false }), points.length);
-  const trunk = new THREE.InstancedMesh(trunkG, F.lam("#5a4636"), points.length);
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-  points.forEach(([x, z], i) => {
-    const k = 1.6 + r() * 1.6;
-    q.setFromAxisAngle(up, r() * TAU);
-    s.set(k * 1.25, k * (1.1 + r() * 0.35), k * 1.25); v.set(x, 0, z); M.compose(v, q, s); crown.setMatrixAt(i, M);
-    s.set(k, k, k); M.compose(v, q, s); trunk.setMatrixAt(i, M);
-    c.setHSL(0.26 + r() * 0.08, 0.32 + r() * 0.12, 0.17 + r() * 0.07); crown.setColorAt(i, c);
-  });
-  const g = new THREE.Group(); g.add(crown, trunk);
-  return g;
-}
+import { pip, rng, TAU, nightColor, animated } from "./util.js";
+import { makeTerrain, makeFence, makeTrees, makePalmTrees, makeFurniture, promenadeTrees, polePoints } from "./terrain.js";
 
 /** unește plasele statice, opace, pe material (gazda primește puține draw call-uri gata făcute) */
 function mergeStatic(root) {
@@ -69,29 +49,11 @@ export function makeBP(shared) {
   const FOOT = [], stages = [], anim = [], ledExtra = [];
   const inVenue = (x, z) => pip(x, z, VENUE);
 
-  // ---------- solul: incinta, parcarea, campingurile, aleile, piațetele ----------
-  const vg = F.makeVenueGround(VENUE, "#e23cff", "#18211a");
-  ground.add(vg.ground); top.add(vg.top);
-  ground.add(F.makeZone(GEO_VENUE_PARKING, "#16181c", 0.8, 1));
-  ground.add(F.makeZone(GEO_CAMPING, "#18211a", 0.55, 1));
-  ground.add(F.makeZone(AREAS.camping2, "#18211a", 0.55, 1));
-  const sand = [], plaza = [], lawnC = [];
-  for (const [a, b] of EDGES) ribbon([NODES[a], NODES[b]], 8.5, 0, sand);
-  for (const k of ["r1", "r2", "r3", "r4"]) {
-    const [x, z] = NODES[k];
-    for (let i = 0; i < 28; i++) {
-      const a0 = i / 28 * TAU, a1 = (i + 1) / 28 * TAU;
-      sand.push(x, 0, z, x + Math.cos(a1) * 13, 0, z + Math.sin(a1) * 13, x + Math.cos(a0) * 13, 0, z + Math.sin(a0) * 13);
-      lawnC.push(x, 0, z, x + Math.cos(a1) * 6, 0, z + Math.sin(a1) * 6, x + Math.cos(a0) * 6, 0, z + Math.sin(a0) * 6);
-    }
-  }
-  const disc = (x, z, R, out) => { for (let i = 0; i < 40; i++) { const a0 = i / 40 * TAU, a1 = (i + 1) / 40 * TAU; out.push(x, 0, z, x + Math.cos(a1) * R, 0, z + Math.sin(a1) * R, x + Math.cos(a0) * R, 0, z + Math.sin(a0) * R); } };
-  disc(150, 22, 46, plaza); disc(4, 168, 48, plaza); disc(270, -64, 40, plaza); disc(150, -100, 44, plaza); disc(60, -150, 36, plaza);
-  const lay = (arr, col, ord) => {
-    const m = new THREE.Mesh(geom(arr), new THREE.MeshBasicMaterial({ color: C(col), depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false }));
-    m.renderOrder = ord; ground.add(m);
-  };
-  lay(plaza, "#37312a", 2); lay(sand, "#433b30", 3); lay(lawnC, "#1d2a19", 4);
+  // ---------- solul: incinta (gazon, alei, piațete, uzură, lumina stâlpilor), parcarea, campingurile ----------
+  const polePaths = EDGES.map(([a, b]) => [NODES[a], NODES[b]]);
+  ground.add(makeTerrain(polePoints(polePaths, 30)));
+  // gardul incintei e în bpmore; aici doar campingurile (fără latura comună dublată)
+  const fence = makeFence([GEO_CAMPING, AREAS.camping2], []); top.add(fence);
   FOOT.push(...["r1", "r2", "r3", "r4"].map(k => [...NODES[k], 7]));
 
   // ---------- scenele ----------
@@ -179,7 +141,7 @@ export function makeBP(shared) {
   const heli = X.makeHeliport(AREAS.heliport.x, AREAS.heliport.z); ground.add(heli.ground); top.add(heli.group); anim.push(heli.update);
 
   // ---------- copaci și palmieri ----------
-  let nTrees = 0, nPalms = 0;
+  let nTrees = 0, nPalms = 0, tris = 0;
   {
     const pts = [], rr = rng(13);
     for (let i = 0; i < VENUE.length; i++) {
@@ -196,18 +158,22 @@ export function makeBP(shared) {
       for (let i = 0; i < n; i++) { const a = rr() * TAU, d = R * Math.sqrt(rr()), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (inVenue(x, z) && !FOOT.some(([fx, fz, fr]) => Math.hypot(x - fx, z - fz) < fr + 2)) pts.push([x, z]); }
     }
     for (const k of ["r1", "r2", "r3", "r4"]) pts.push(NODES[k]);
-    top.add(treeMesh(pts)); nTrees = pts.length;
     FOOT.push(...pts.map(([x, z]) => [x, z, 2.5]));
+    const young = promenadeTrees(FOOT);
+    FOOT.push(...young.map(([x, z]) => [x, z, 1.2]));
+    const trees = makeTrees([...pts.map(([x, z], i) => [x, z, i >= pts.length - 4 ? "round" : undefined]), ...young]);
+    top.add(trees); nTrees = pts.length + young.length; tris += trees.userData.tris;
     const palms = [];
-    for (let i = 0; i < 9; i++) palms.push([-34 + i * 8.5, 140 + Math.sin(i) * 4], [-40 + i * 9, 228 - (i % 2) * 6]);
+    for (let i = 0; i < 9; i++) palms.push([-34 + i * 8.5, 103 + Math.sin(i) * 4], [-40 + i * 9, 191 - (i % 2) * 6]);
     for (let i = 0; i < 6; i++) palms.push([-206 + (i % 2) * 6, -80 + i * 26]);
     for (let i = 0; i < 6; i++) palms.push([238 + i * 7, -82 + (i % 2) * 8]);
     for (let i = 0; i < 12; i++) palms.push([-210 - i * 7.5, 142 + i * 2.6]);
     const inside = palms.filter(([x, z]) => inVenue(x, z));
-    top.add(X.makePalms(inside)); nPalms = inside.length;
+    const pm = makePalmTrees(inside); top.add(pm); nPalms = inside.length; tris += pm.userData.tris;
   }
   const poles = F.makeLightPoles(EDGES.map(([a, b]) => [NODES[a], NODES[b]]), 30);
-  top.add(poles.top); ground.add(poles.ground);
+  top.add(poles.top); // petele de lumină de sub stâlpi sunt pictate în solul incintei (terrain.js)
+  const furn = makeFurniture(FOOT); top.add(furn);
   X.makeStringLights([[NODES.n1, NODES.n2, NODES.n3], [NODES.r3, NODES.c1, NODES.c2]], "#ffd28a");
 
   // ---------- artificii ----------
@@ -246,7 +212,8 @@ export function makeBP(shared) {
   let drawCalls = 0, instances = 0;
   top.traverse(o => { if (o.isMesh || o.isLine) { drawCalls++; if (o.isInstancedMesh) instances += o.count; } });
   ground.traverse(o => { if (o.isMesh) { drawCalls++; if (o.isInstancedMesh) instances += o.count; } });
-  top.userData.stats = { drawCalls, instances, tents: t1.count + t2.count, cars: cars.count, bulbs: nBulbs, trees: nTrees, palms: nPalms, merged: mergeInfo };
+  top.userData.stats = { drawCalls, instances, tents: t1.count + t2.count, cars: cars.count, bulbs: nBulbs, trees: nTrees, palms: nPalms, merged: mergeInfo,
+    terrain: { campingFence: fence.userData.panels, furniture: furn.userData.counts, vegetationTris: tris } };
 
   return {
     ground, top,

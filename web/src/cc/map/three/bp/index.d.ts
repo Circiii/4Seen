@@ -17,6 +17,8 @@ export interface BPStats {
   trees: number
   palms: number
   merged: { merged: number; meshes: number }
+  /** gardul campingului (panouri), mobilierul aleilor, triunghiurile vegetației */
+  terrain: { campingFence: number; furniture: Record<string, number>; vegetationTris: number }
 }
 
 export interface BP {

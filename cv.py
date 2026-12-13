@@ -299,7 +299,8 @@ class Camera(threading.Thread):
         self.direction = direction
         self.view_area_m2 = view_area_m2
         self.down_secs = down_secs
-        self.imgsz = imgsz
+        # pe NVIDIA, 1280 px: de ~2x mai mulți oameni cu schelet (și fețe pixelate) în mulțimea densă, ~20 ms/cadru
+        self.imgsz = int(os.environ.get("FOURSEEN_IMGSZ", 1280 if pick_device() == 0 else imgsz))
         self.blur = blur
         self.realtime = realtime
         self.start_at = start_at

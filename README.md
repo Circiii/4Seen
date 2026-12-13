@@ -90,6 +90,7 @@ cd Hackstage_SanFrancisco
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.
 - Alte echipe: M2, M3 (medici); S1, S2, S3 (securitate); W1, W2 (stewarzi).
 - Formatul `--cam`: `id=sursă:zonă[:sens]`.
+- `--area id=m²`: suprafața văzută de o cameră demo, din care se calculează densitatea (implicit 20 m²). Ex. `--area cam2=400` pentru un cadru larg peste mulțime.
   - Sursa: `0` pentru webcam, sau o cale de video.
   - Zona: `foh`, `main`, `s2`, `barw`, `bare`, `food`, `entr`, `toilw`, `toile` sau `camp`.
   - Sensul: `right`, `left`, `up`, `down`, `auto` sau `off`.

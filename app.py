@@ -1891,6 +1891,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--cam", action="append", default=[],
                     help="id=sursă:zonă[:sens[:start_sec]]  ex. cam1=0:foh:right  sau cam2=videos/x.mp4:main:auto")
+    ap.add_argument("--area", action="append", default=[],
+                    help="id=m²: suprafața văzută de o cameră demo, pentru densitate (ex. cam2=400)")
     ap.add_argument("--model", default="yolo11m-pose.pt")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--down", type=float, default=3.0, help="secunde la sol până la alertă")
@@ -1907,6 +1909,10 @@ if __name__ == "__main__":
     if a.caption:
         CAPTION["on"] = True
     from cv import Camera
+    areas = {}
+    for spec in a.area:
+        k, _, v = spec.partition("=")
+        areas[k] = min(max(float(v), 1.0), 5000.0)
     for spec in a.cam:
         cid, rest = spec.split("=", 1)
         # sursa poate conține ':' (C:\...) — despărțim de la dreapta
@@ -1923,6 +1929,8 @@ if __name__ == "__main__":
             else os.path.splitext(os.path.basename(src))[0]
         cam = Camera(cid, src, zone, on_cv_event, model_path=a.model, direction=d, down_secs=a.down,
                      blur=not a.no_blur, start_at=st, kind="demo", label=label)
+        if cid in areas:
+            cam.view_area_m2 = areas[cid]
         CAMERAS[cid] = cam
         cam.on_view = lambda c=cid: view_ready(c)
         cam.start()

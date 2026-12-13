@@ -1,6 +1,6 @@
 // Fereastra de sticlă de pe hartă (ca „Occupancy” din referință): lângă echipa trimisă la incidentul urmărit,
 // sau lângă echipa / camera aleasă cu clic. Se mută odată cu ținta și trece pe partea cealaltă lângă coloana dreaptă.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { Marker, useMap } from "react-map-gl/maplibre"
 import { AnimatePresence, motion } from "motion/react"
 import NumberFlow from "@number-flow/react"
@@ -24,15 +24,26 @@ const GAP_X = 30
 /** prag de densitate (pers/m²) față de care arătăm procentul camerei */
 const DENS_CRIT = 4
 
-/** ținta ferestrei: alegerea operatorului, altfel echipa trimisă la incidentul urmărit */
+/** telefon (sub 768 px): harta e mică, iar cardul alertei de sub ea arată deja echipa și ETA */
+const PHONE = "(max-width: 767.98px)"
+const onPhoneChange = (f: () => void) => {
+  const mq = matchMedia(PHONE)
+  mq.addEventListener("change", f)
+  return () => mq.removeEventListener("change", f)
+}
+const isPhone = () => matchMedia(PHONE).matches
+const usePhone = () => useSyncExternalStore(onPhoneChange, isPhone, () => false)
+
+/** ținta ferestrei: alegerea operatorului, altfel echipa trimisă la incidentul urmărit (pe telefon doar la atingere) */
 function useTarget(): { kind: "team" | "cam"; id: string } | null {
   const pick = useMapUi((s) => s.pick)
   const quiet = useMapUi((s) => s.quiet)
+  const phone = usePhone()
   const sent = useStore((s) => activeIncident(s.incidents, s.focus)?.team ?? null)
   const teamOk = useStore((s) => (pick?.kind === "team" ? !!s.teams[pick.id] : true))
   const camOk = useStore((s) => (pick?.kind === "cam" ? !!s.cams[pick.id] : true))
   if (pick && teamOk && camOk) return pick
-  if (sent && !quiet) return { kind: "team", id: sent }
+  if (sent && !quiet && !phone) return { kind: "team", id: sent }
   return null
 }
 

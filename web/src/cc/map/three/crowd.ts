@@ -185,6 +185,10 @@ export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stage
   geo.instanceCount = P.length / 4
   geo.setAttribute("aP", new THREE.InstancedBufferAttribute(new Float32Array(P), 4))
   geo.setAttribute("aQ", new THREE.InstancedBufferAttribute(new Float32Array(Q), 4))
+  // culoarul deschis de echipă: cât se dă fiecare om la o parte (x, z) și cum se întoarce spre ea
+  const push = new THREE.InstancedBufferAttribute(new Float32Array((P.length / 4) * 3), 3)
+  push.setUsage(THREE.DynamicDrawUsage)
+  geo.setAttribute("aPush", push)
   const stagePos = [0, 1].map((i) => {
     const s = stages[i]
     if (!s) return new THREE.Vector4(0, 0, 0, 0)
@@ -200,13 +204,14 @@ export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stage
     uJump: { value: zones.map(([, z]) => (z.type === "stage_front" ? 1 : z.type === "stage_crowd" ? 0.6 : 0)).concat(new Array(MAXZ - zones.length).fill(0)) },
     uStage: { value: stagePos },
     uMoon: { value: MOON.clone() },
+    uOpen: { value: 0 },
   }
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
       #define MAXZ ${MAXZ}
-      attribute vec4 aP; attribute vec4 aQ; attribute float aPart;
-      uniform float uTime; uniform float uBeat; uniform float uDrop; uniform float uFrac[MAXZ]; uniform float uLvl[MAXZ]; uniform float uJump[MAXZ];
+      attribute vec4 aP; attribute vec4 aQ; attribute float aPart; attribute vec3 aPush;
+      uniform float uOpen; uniform float uTime; uniform float uBeat; uniform float uDrop; uniform float uFrac[MAXZ]; uniform float uLvl[MAXZ]; uniform float uJump[MAXZ];
       varying vec3 vN; varying vec3 vW; varying float vLvl; varying float vHue; varying float vPart; varying float vPhone;
       void main(){
         int zi = int(aQ.y + .5);
@@ -214,7 +219,9 @@ export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stage
         float j = uJump[zi];
         float hop = j * (.1 + .14 * uDrop) * pow(max(0., sin(uTime * 13.19 + aQ.z)), 3.);
         float sway = (.05 + .08 * j) * sin(uTime * 2.1 + aQ.z);
-        float a = aP.z + sway;
+        // pe culoar: pas lateral, cu fața spre echipa care trece
+        float open = uOpen * smoothstep(0., .3, length(aPush.xy));
+        float a = mix(aP.z + sway, aPush.z, open * .85);
         float c = cos(a), s = sin(a);
         vec3 p = position;
         // brațele sus la scenă: puțini oricând, mulți pe drop
@@ -222,7 +229,7 @@ export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stage
         if (aPart > 1.5 && up > .5) { p.y = 2. * 1.41 - p.y + .05; p.x *= 1.25; }
         p *= aP.w;
         p.y += hop;
-        vec3 w = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + vec3(aP.x, 0., aP.y);
+        vec3 w = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + vec3(aP.x + aPush.x * uOpen, 0., aP.y + aPush.y * uOpen);
         vN = vec3(c * normal.x + s * normal.z, normal.y, -s * normal.x + c * normal.z);
         vW = w; vLvl = uLvl[zi]; vHue = aQ.w; vPart = aPart;
         vPhone = step(.955, fract(aQ.w * 91.7)) * step(.5, j) * step(.5, aPart) * step(aPart, 1.5);
@@ -266,10 +273,77 @@ export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stage
   mesh.frustumCulled = false
   mesh.matrixAutoUpdate = false
 
+  const N = P.length / 4
+  let openTo = 0
+  let routeKey = ""
+  /** deschide culoarul pe ruta echipei (metri locali) sau îl închide (null) */
+  const route = (pts: Pt[] | null) => {
+    // primul punct e echipa, care se mișcă: culoarul rămâne deschis pe tot drumul, până ajunge
+    const k = pts ? pts.slice(1).map((q) => `${q[0].toFixed(0)},${q[1].toFixed(0)}`).join(" ") : ""
+    if (k === routeKey) return
+    routeKey = k
+    openTo = pts && pts.length > 1 ? 1 : 0
+    if (!openTo) return
+    const R = 3.2
+    const arr = push.array as Float32Array
+    for (let i = 0; i < N; i++) {
+      const x = P[i * 4]
+      const z = P[i * 4 + 1]
+      let bd = 1e9
+      let bx = 0
+      let bz = 0
+      let tx = 0
+      let tz = 0
+      for (let j = 1; j < pts!.length; j++) {
+        const [ax, az] = pts![j - 1]
+        const [cx, cz] = pts![j]
+        const dx = cx - ax
+        const dz = cz - az
+        const L2 = dx * dx + dz * dz || 1
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2))
+        const qx = ax + dx * u
+        const qz = az + dz * u
+        const d = (x - qx) ** 2 + (z - qz) ** 2
+        if (d < bd) {
+          bd = d
+          bx = qx
+          bz = qz
+          tx = dx
+          tz = dz
+        }
+      }
+      const d = Math.sqrt(bd)
+      if (d < R) {
+        // în afara culoarului, pe partea pe care era deja; cei din mijloc aleg după normală
+        let nx = x - bx
+        let nz = z - bz
+        if (d < 0.05) {
+          nx = -tz
+          nz = tx
+        }
+        const nl = Math.hypot(nx, nz) || 1
+        const m = R - d + 0.25 + Q[i * 4 + 3] * 0.6
+        arr[i * 3] = (nx / nl) * m
+        arr[i * 3 + 1] = (nz / nl) * m
+        arr[i * 3 + 2] = Math.atan2(-nx, -nz)
+      } else {
+        arr[i * 3] = 0
+        arr[i * 3 + 1] = 0
+        arr[i * 3 + 2] = 0
+      }
+    }
+    push.needsUpdate = true
+  }
+
   return {
     mesh,
     zoneIndex,
-    count: P.length / 4,
+    count: N,
+    route,
+    tick(dt: number) {
+      const u = uniforms.uOpen
+      u.value += Math.sign(openTo - u.value) * Math.min(Math.abs(openTo - u.value), dt / 1.4)
+    },
     /** dens: pers/m² pe zonă (null = fără date, nu arătăm pe nimeni); lvl: nivelul de risc 0–3 */
     set(state: Record<string, { dens: number | null; lvl: number }>) {
       zones.forEach(([id, z], i) => {

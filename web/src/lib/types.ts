@@ -28,7 +28,7 @@ export interface Team {
   leg_t?: number
 }
 
-export type IncType = "CĂDERE" | "CONFLICT" | "CONTRA-FLUX" | "TURBULENȚĂ" | "DENSITATE"
+export type IncType = "CĂDERE" | "CONFLICT" | "CONTRA-FLUX" | "TURBULENȚĂ" | "DENSITATE" | "AJUTOR"
 export type IncStatus = "nou" | "alocat" | "în drum" | "la fața locului" | "rezolvat" | "fără echipă liberă" | "fals pozitiv" | "anulat"
 
 export interface RouteLeg { a: string; b: string; secs: number; m: number; zone: string | null }

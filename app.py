@@ -151,8 +151,8 @@ for tid, t in TEAMS.items():
 
 HOME = {tid: t["node"] for tid, t in TEAMS.items()}
 NEEDS = {"CĂDERE": ["medic"], "CONFLICT": ["sec"], "CONTRA-FLUX": ["steward", "sec"],
-         "TURBULENȚĂ": ["steward", "sec"], "DENSITATE": ["steward", "sec"]}
-SEV = {"CĂDERE": 3, "CONFLICT": 3, "TURBULENȚĂ": 2, "CONTRA-FLUX": 1, "DENSITATE": 2}
+         "TURBULENȚĂ": ["steward", "sec"], "DENSITATE": ["steward", "sec"], "AJUTOR": ["sec", "steward"]}
+SEV = {"CĂDERE": 3, "CONFLICT": 3, "TURBULENȚĂ": 2, "CONTRA-FLUX": 1, "DENSITATE": 2, "AJUTOR": 3}
 
 INCIDENTS: dict[str, dict] = {}
 AUDIT: list[dict] = []

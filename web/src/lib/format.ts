@@ -15,6 +15,7 @@ export const TYPE_LABEL: Record<IncType, string> = {
   "CONTRA-FLUX": "Contra-flux",
   "TURBULENȚĂ": "Turbulență",
   "DENSITATE": "Densitate",
+  "AJUTOR": "Semnal ajutor",
 }
 
 /** ce vede camera, în cuvinte simple */
@@ -24,6 +25,7 @@ export const TYPE_HINT: Record<IncType, string> = {
   "CONTRA-FLUX": "Mers împotriva mulțimii",
   "TURBULENȚĂ": "Mișcare haotică în mulțime",
   "DENSITATE": "Prea mulți oameni pe m²",
+  "AJUTOR": "Brațe în X deasupra capului",
 }
 
 /** roșu = critic acum, auriu = atenție */
@@ -33,6 +35,7 @@ export const TYPE_TONE: Record<IncType, "crit" | "warn"> = {
   "CONTRA-FLUX": "warn",
   "TURBULENȚĂ": "warn",
   "DENSITATE": "warn",
+  "AJUTOR": "crit",
 }
 
 export const TONE_HEX = { crit: "#ff453a", warn: "#ffc94d" } as const

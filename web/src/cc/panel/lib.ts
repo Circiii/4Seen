@@ -3,6 +3,7 @@ import {
   FirstAidIcon,
   FirstAidKitIcon,
   HandFistIcon,
+  HandWavingIcon,
   IdentificationBadgeIcon,
   ShieldIcon,
   TornadoIcon,
@@ -30,6 +31,7 @@ export const TYPE_ICON: Record<IncType, Icon> = {
   "CONTRA-FLUX": ArrowsLeftRightIcon,
   "TURBULENȚĂ": TornadoIcon,
   "DENSITATE": UsersThreeIcon,
+  "AJUTOR": HandWavingIcon,
 }
 
 /** numele grupurilor din „Alerte live” */
@@ -39,6 +41,7 @@ export const GROUP_LABEL: Record<IncType, string> = {
   "CONTRA-FLUX": "Contrasens",
   "TURBULENȚĂ": "Turbulență",
   "DENSITATE": "Aglomerare",
+  "AJUTOR": "Semnal ajutor",
 }
 
 export const STATUS_LABEL: Record<string, string> = {

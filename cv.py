@@ -971,7 +971,10 @@ class Camera(threading.Thread):
 
     def _limb_speed(self, tr, now):
         """viteza maximă a încheieturilor/gleznelor în ultimele 0.4 s, în înălțimi de corp/s"""
-        if tr.h_ref is None or len(tr.wrists) < 3:
+        href = tr.h_ref
+        if href is None and self.persons <= WAVE_MAX_PERSONS and tr.box is not None:
+            href = tr.box[3] - tr.box[1]  # telefon, om aproape: nu l-am văzut niciodată întreg în picioare
+        if href is None or len(tr.wrists) < 3:
             return 0.0, []
         pts = [w for w in tr.wrists if now - w[0] <= 0.4]
         if len(pts) < 2:
@@ -981,7 +984,7 @@ class Camera(threading.Thread):
             a, b = pts[0], pts[-1]
             if a[1][j][2] > 0.3 and b[1][j][2] > 0.3:
                 dt = max(b[0] - a[0], 1e-3)
-                v = math.hypot(b[1][j][0] - a[1][j][0], b[1][j][1] - a[1][j][1]) / dt / tr.h_ref
+                v = math.hypot(b[1][j][0] - a[1][j][0], b[1][j][1] - a[1][j][1]) / dt / href
                 best = max(best, v)
         return best, [p for p in pts[-1][1] if p[2] > 0.3]
 
@@ -992,9 +995,13 @@ class Camera(threading.Thread):
         for i in range(len(live)):
             for j in range(i + 1, len(live)):
                 a, b = live[i], live[j]
-                if a.h_ref is None or b.h_ref is None:
+                ha, hb = a.h_ref, b.h_ref
+                if self.persons <= WAVE_MAX_PERSONS:  # telefon: oameni aproape, tăiați de margine
+                    ha = ha or (a.box[3] - a.box[1])
+                    hb = hb or (b.box[3] - b.box[1])
+                if ha is None or hb is None:
                     continue
-                hav = (a.h_ref + b.h_ref) / 2
+                hav = (ha + hb) / 2
                 ca = ((a.box[0] + a.box[2]) / 2, (a.box[1] + a.box[3]) / 2)
                 cb = ((b.box[0] + b.box[2]) / 2, (b.box[1] + b.box[3]) / 2)
                 dist = math.hypot(ca[0] - cb[0], ca[1] - cb[1])

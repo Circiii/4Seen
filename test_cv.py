@@ -86,6 +86,36 @@ def test_mers_normal_nu_e_cadere():
     assert not sudden_drop(cent, cent[-1][0], H)
 
 
+def _cam_fights(persons):
+    """Camera fără model: doar logica de lovituri, cu doi oameni filmați de aproape (niciodată întregi în picioare)."""
+    from cv import Camera, Track
+    cam = Camera.__new__(Camera)
+    cam.fps, cam.persons, cam.warm_until = 12.0, persons, 0.0
+    cam.fight_pairs, cam.fight_alert_t, cam.tracks = {}, {}, {}
+    ev = []
+    cam._emit = lambda typ, *a, **k: ev.append(typ)
+    a, b = Track(1), Track(2)
+    a.box, b.box = (0, 780, 380, 1280), (330, 780, 720, 1280)  # tăiați jos de margine
+    a.conf = b.conf = 0.8
+    cam.tracks = {1: a, 2: b}
+    for i in range(36):  # 3 s la 12 fps: își dau pumni pe rând, fiecare de două ori pe secundă
+        t = 1000 + i / 12  # timp ca de ceas (time.time), nu de la 0
+        x = 560 if i % 6 in (3, 4) else 150
+        xb = 160 if i % 6 in (0, 1) else 580
+        a.wrists.append((t, [(x, 1000, 0.9), (120, 1100, 0.9), (100, 1270, 0.2), (250, 1270, 0.2)]))
+        b.wrists.append((t, [(xb, 1000, 0.9), (600, 1100, 0.9), (450, 1270, 0.2), (600, 1270, 0.2)]))
+        cam._fights(t, 720, 1280, {1, 2})
+    return ev
+
+
+def test_bataie_de_aproape_la_telefon():
+    assert "CONFLICT" in _cam_fights(persons=2)
+
+
+def test_bataie_fallback_oprit_in_multime():
+    assert "CONFLICT" not in _cam_fights(persons=12)  # în mulțime rămâne regula veche (cu înălțimea în picioare)
+
+
 def run_clips(clips):
     import cv2, os
     from cv import Camera
@@ -94,7 +124,11 @@ def run_clips(clips):
         cap = cv2.VideoCapture(c); dur = cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 30); cap.release()
         cam = Camera("t", c, "foh", ev.append, model_path="yolo11m-pose.pt", direction="right",
                      down_secs=float(os.environ.get("DOWN", "2"))); cam.prev = None
-        cam.start(); time.sleep(2 * dur + 6); cam.running = False
+        cam.start()
+        t0 = time.time()
+        while cam.fps == 0 and time.time() - t0 < 90:  # modelul se încarcă (GPU ocupat de alte procese)
+            time.sleep(0.5)
+        time.sleep(2 * dur + 6); cam.running = False
         print(f"{c} ({dur:.1f}s) fps={cam.fps:.1f}:", [(e['type'], e['state'], e['detail']) for e in ev])
 
 

@@ -21,16 +21,18 @@ export const CAP: Record<string, number> = {
 }
 /** densitatea obișnuită, când serverul nu trimite una */
 export const DEF_DENS: Record<string, number> = { stage_front: 3.2, stage_crowd: 1.6, food: 0.6, bar: 1.2, entrance: 0.9, toilets: 0.8, camping: 0.15 }
-const BUDGET = 40000
 const MAXZ = 16
 
-/** un om: două picioare, trunchi îngust la talie, brațe pe lângă corp, cap rotund (aPart: 0 corp, 1 cap, 2 braț) */
+/**
+ * un om: picioarele, trunchi îngust la talie, brațe pe lângă corp, capul (aPart: 0 corp, 1 cap, 2 braț).
+ * La zoomul hărții un om are câțiva pixeli: ~64 de triunghiuri ajung (picioarele dintr-o bucată, capul octaedru).
+ */
 function personGeometry() {
   const parts: [THREE.BufferGeometry, number][] = []
-  for (const sx of [-1, 1]) parts.push([new THREE.BoxGeometry(0.12, 0.82, 0.14).translate(sx * 0.085, 0.41, 0), 0])
-  parts.push([new THREE.CylinderGeometry(0.2, 0.15, 0.6, 7).scale(1, 1, 0.62).translate(0, 1.11, 0), 0])
+  parts.push([new THREE.BoxGeometry(0.27, 0.82, 0.14).translate(0, 0.41, 0), 0])
+  parts.push([new THREE.CylinderGeometry(0.2, 0.15, 0.6, 5).scale(1, 1, 0.62).translate(0, 1.11, 0), 0])
   for (const sx of [-1, 1]) parts.push([new THREE.BoxGeometry(0.075, 0.58, 0.085).translate(sx * 0.245, 1.12, 0), 2])
-  parts.push([new THREE.IcosahedronGeometry(0.115, 0).translate(0, 1.55, 0), 1])
+  parts.push([new THREE.OctahedronGeometry(0.125, 0).translate(0, 1.55, 0), 1])
   const pos: number[] = []
   const nor: number[] = []
   const part: number[] = []
@@ -70,14 +72,15 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t)
 }
 
-export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stages: StageInfo[], hot: Hot[]) {
+/** `budget`: câți oameni are festivalul plin (mai puțini pe telefon) */
+export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stages: StageInfo[], hot: Hot[], budget: number) {
   const zones = Object.entries(g.zones).slice(0, MAXZ)
   const zoneIndex: Record<string, number> = {}
   zones.forEach(([id], i) => (zoneIndex[id] = i))
   const m2 = UNIT_M * UNIT_M
   const caps = zones.map(([, z]) => polyArea(z.poly) * m2 * (CAP[z.type] ?? 1.5))
   const total = caps.reduce((a, b) => a + b, 0)
-  const f = Math.min(1, BUDGET / Math.max(1, total))
+  const f = Math.min(1, budget / Math.max(1, total))
 
   const segs: { a: Pt; b: Pt; svc: boolean }[] = []
   for (const e of g.edges) {
@@ -85,10 +88,30 @@ export function makeCrowd(g: Graph, shared: Shared, obstacles: Obstacle[], stage
     const b = g.nodes[e.b]
     if (a && b) segs.push({ a: [a.x, a.y], b: [b.x, b.y], svc: e.zone == null })
   }
-  // aleile: pe drumul tehnic nu stă nimeni, pe aleile publicului rămâne un culoar
+  // aleile: pe drumul tehnic nu stă nimeni, pe aleile publicului rămâne un culoar.
+  // Contează doar aleile din câțiva pași (culoarul are sub 8 unități), deci le căutăm pe o grilă, nu pe toate.
+  const CELL = 8
+  const grid = new Map<number, typeof segs>()
+  const key = (cx: number, cy: number) => cx * 100003 + cy
+  for (const s of segs) {
+    const cx0 = Math.floor(Math.min(s.a[0], s.b[0]) / CELL)
+    const cx1 = Math.floor(Math.max(s.a[0], s.b[0]) / CELL)
+    const cy0 = Math.floor(Math.min(s.a[1], s.b[1]) / CELL)
+    const cy1 = Math.floor(Math.max(s.a[1], s.b[1]) / CELL)
+    for (let cx = cx0; cx <= cx1; cx++)
+      for (let cy = cy0; cy <= cy1; cy++) {
+        const k = key(cx, cy)
+        if (!grid.has(k)) grid.set(k, [])
+        grid.get(k)!.push(s)
+      }
+  }
   const aisle = (x: number, y: number) => {
     let d = 1e9
-    for (const s of segs) d = Math.min(d, segDist(x, y, s.a, s.b) - (s.svc ? 2.5 : 0))
+    const cx = Math.floor(x / CELL)
+    const cy = Math.floor(y / CELL)
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const s of grid.get(key(cx + i, cy + j)) ?? []) d = Math.min(d, segDist(x, y, s.a, s.b) - (s.svc ? 2.5 : 0))
     return d
   }
   const blocked = (x: number, y: number) => obstacles.some((o) => (x - o.x) ** 2 + (y - o.y) ** 2 < o.r * o.r)

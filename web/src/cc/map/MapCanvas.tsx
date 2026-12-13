@@ -157,6 +157,8 @@ export function MapCanvas() {
         pitchWithRotate={view3d}
         touchPitch={view3d}
         renderWorldCopies={false}
+        // pe telefoanele cu ecran 3× desenăm la 2×: diferența nu se vede, placa video lucrează cu jumătate mai puțin
+        pixelRatio={Math.min(window.devicePixelRatio || 1, 2)}
         // atribuirea imaginilor (Esri, Maxar) e scrisă sub hartă, în CenterDock
         attributionControl={false}
         onLoad={onLoad}

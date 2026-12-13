@@ -29,8 +29,15 @@ export interface Engine {
   dispose: () => void
 }
 
+const isPhone = () => matchMedia("(max-width: 767.98px)").matches
 /** pauza dintre cadrele animației (ms): ~30 de cadre pe secundă, ~20 pe telefon (ecran mic, baterie) */
-const frameMs = () => (matchMedia("(max-width: 767.98px)").matches ? 1000 / 20 : 1000 / 30)
+const frameMs = () => (isPhone() ? 1000 / 20 : 1000 / 30)
+/** câți oameni are mulțimea plină: la zoomul hărții un om are câțiva pixeli, deci nu trebuie mai mulți */
+const crowdBudget = () => (isPhone() ? 9000 : 24000)
+/** lasă pagina să respire între etapele construcției (fiecare etapă e o sarcină scurtă, nu o înghețare lungă) */
+const breathe = () => new Promise<void>((r) => setTimeout(r, 0))
+/** construcția oprită la jumătate (harta s-a închis): nu e o eroare */
+export const STOPPED = "3d-oprit"
 
 /** comasează obiectele statice cu același material într-o singură geometrie (sute de apeluri de desen → câteva) */
 function bake(root: THREE.Object3D) {
@@ -78,7 +85,12 @@ function premultiplyAdditive(root: THREE.Object3D) {
   })
 }
 
-export function createEngine(map: MlMap, graph: Graph): Engine {
+/** construiește scena pe etape; `dead` oprește construcția dacă harta a dispărut între timp */
+export async function createEngine(map: MlMap, graph: Graph, dead: () => boolean): Promise<Engine> {
+  const step = async () => {
+    await breathe()
+    if (dead()) throw new Error(STOPPED)
+  }
   const shared: Shared = { uTime: { value: 0 }, uBeat: { value: 0 }, uDrop: { value: 0 }, uCam: { value: new THREE.Vector3(0, 400, 400) } }
   const camera = new THREE.Camera()
   const groundScene = new THREE.Scene()
@@ -121,10 +133,13 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
   // ---- deasupra ----
   const city = makeBuildings(avoid)
   const trees = makeTrees(avoid)
+  await step()
   // festivalul real, la coordonatele lui: scenele, magazinele, barurile, roata, campingul, parcarea
   const bp = makeBP(shared)
+  await step()
   // ce mai e pe harta oficială: standurile cu nume, partenerii, facilitățile, arcada, atracțiile, gardul
   const more = makeMore(shared)
+  await step()
   for (const grp of [bp.ground, bp.top, more.ground, more.top]) {
     grp.position.set(bx, 0, bz)
     grp.scale.set(KX, 1, KZ)
@@ -142,12 +157,14 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
   premultiplyAdditive(groundScene)
   bake(bp.top)
   bake(more.top)
+  await step()
   // structurile festivalului țin mulțimea departe (în unitățile grafului)
   const obstacles: Obstacle[] = [...bp.footprints, ...more.footprints].map(([x, z, r]) => {
     const [gx, gy] = l2g(bx + x * KX, bz + z * KZ)
     return { x: gx, y: gy, r: r / UNIT_M }
   })
-  const crowd = makeCrowd(graph, shared, obstacles, stageInfos(graph), hotSpots(graph))
+  const crowd = makeCrowd(graph, shared, obstacles, stageInfos(graph), hotSpots(graph), crowdBudget())
+  await step()
   const routes = makeRoutes(shared)
   const wreck = makeWreck(WRECK_POLY.map(([x, z]): Pt => [bx + x * KX, bz + z * KZ]))
   // stâlpii de pe străzile din jur, cu petele lor de lumină pe carosabil

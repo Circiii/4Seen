@@ -87,7 +87,7 @@ cd Hackstage_SanFrancisco
 
 - CAM1, CAM2 și CAM6: camerele oficiale Beach, Please! (fața scenei `foh`, mulțimea de la Main Stage `main`). Densitate și număr de oameni, fără alarme.
 - CAM3 mosh pit (`foh`), CAM4 Camping (`camp`), CAM5 Bar Vest (`barw`): clipuri publice cu cameră fixă. Turbulența, căderea și conflictul pornesc singure din detecție, la fiecare buclă.
-- CAM6: mulțimea de la Main Stage (`main`), Beach, Please! 2024, un cadru fix de 4 minute cu oamenii aproape.
+- CAM6: mulțimea de la Main Stage (`main`), Beach, Please! 2024, un cadru fix de peste 2 minute cu oamenii aproape.
 - Clipurile nu sunt în repo. Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 - Centrul de comandă: http://localhost:8765
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.

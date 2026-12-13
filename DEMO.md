@@ -49,7 +49,7 @@ Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe
   - Turbulență, CAM3 (Fața scenei Main): un mosh pit de la un concert (Wikimedia, CC BY-SA 4.0).
   - Cădere, CAM4 (Camping): GMDCSA24 (MIT).
   - Conflict, CAM5 (Bar Vest): AIRTLab (scene jucate de actori).
-- CAM6: mulțimea de la Main Stage, Beach, Please! 2024, un singur cadru fix de 4 minute. Oamenii sunt mari în cadru: se văd scheletele urmărite și fețele pixelate, fără alarme.
+- CAM6: mulțimea de la Main Stage, Beach, Please! 2024, un singur cadru fix de peste 2 minute. Oamenii sunt mari în cadru: se văd scheletele urmărite și fețele pixelate, fără alarme.
 - După „Resetează demo”, căderea și conflictul apar singure în cel mult ~75 s, turbulența în ~1–2 minute.
 - Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 

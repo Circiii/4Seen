@@ -35,14 +35,16 @@ Rulează local, pe un singur laptop cu GPU, fără cloud și fără recunoașter
 | `evacuare.py` | plan de evacuare pe zone, recalculat la fiecare incident |
 | `web/` | centrul de comandă: hartă 3D a festivalului, camere live, alerte, jurnal |
 
-## Pornire rapidă
+## Rulează pe calculatorul tău
+
+Demo-ul de mai sus e deja pornit. Pașii de aici sunt pentru cine vrea să ruleze 4seen pe propriul laptop cu GPU.
 
 ```bash
 ./demo.sh            # centrul de comandă cu 6 camere Beach, Please!
 ./public.sh 8765     # link public HTTPS pentru juriu și telefoanele echipelor
 ```
 
-Deschizi http://localhost:8765. Telefonul echipei se conectează scanând codul QR de pe butonul „Telefon”. Orice telefon devine cameră live prin „Adaugă cameră”.
+Pe acel calculator, centrul de comandă se deschide la http://localhost:8765. Telefonul echipei se conectează scanând codul QR de pe butonul „Telefon”. Orice telefon devine cameră live prin „Adaugă cameră”.
 
 Pașii pentru Windows sunt în [RULARE-WINDOWS.md](RULARE-WINDOWS.md), scenariul de prezentare în [DEMO.md](DEMO.md).
 

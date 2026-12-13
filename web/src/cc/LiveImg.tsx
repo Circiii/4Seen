@@ -58,14 +58,24 @@ function paint() {
   }
 }
 
-function draw(sub: Sub, bmp: ImageBitmap) {
+function draw(sub: Sub, bmp: ImageBitmap, own = true) {
   const c = sub.canvas
   if (c.width !== bmp.width || c.height !== bmp.height) {
     c.width = bmp.width
     c.height = bmp.height
-    sub.size?.(bmp.width, bmp.height)
+    if (own) sub.size?.(bmp.width, bmp.height)
   }
   c.getContext("2d")?.drawImage(bmp, 0, 0)
+}
+
+/** prima imagine pe o pânză nouă: cadrul ei, sau, la vederea mare, ultimul cadru al cardului (nu negru) */
+function first(s: Stream, sub: Sub) {
+  if (!sub.visible) return
+  if (s.bmp) draw(sub, s.bmp)
+  else {
+    const card = s.big ? streams.get(`${s.id}|small`)?.bmp : null
+    if (card) draw(sub, card, false)
+  }
 }
 
 function schedule() {
@@ -200,7 +210,7 @@ const io =
           sub.visible = e.isIntersecting
           for (const s of streams.values()) {
             if (!s.subs.has(sub)) continue
-            if (sub.visible && s.bmp) draw(sub, s.bmp) // imaginea apare imediat, nu la cadrul următor
+            first(s, sub) // imaginea apare imediat, nu la cadrul următor
             update(s)
           }
         }
@@ -236,7 +246,7 @@ function subscribe(id: string, big: boolean, sub: Sub) {
   }
   s.subs.add(sub)
   byCanvas.set(sub.canvas, sub)
-  if (s.bmp && sub.visible) draw(sub, s.bmp)
+  first(s, sub)
   io?.observe(sub.canvas)
   update(s)
   const stream = s

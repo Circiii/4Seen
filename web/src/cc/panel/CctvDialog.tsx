@@ -41,7 +41,7 @@ export function CctvDialog() {
       <DialogPortal>
         <DialogOverlay className="bg-black/55 supports-backdrop-filter:backdrop-blur-[14px]" />
         <DialogPrimitive.Content
-          className="glass-light fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-48px)] -translate-x-1/2 -translate-y-1/2 flex-col p-3 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.98]"
+          className="glass-light fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-48px)] -translate-x-1/2 -translate-y-1/2 flex-col p-3 outline-none duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.98] data-closed:duration-150"
           style={{ width: cctv === "wall" ? "min(1100px, calc(100vw - 64px))" : "min(1240px, calc(100vw - 64px))" }}
         >
           {cctv === "wall" ? <Wall /> : cctv && valid ? <Single id={cctv} /> : null}

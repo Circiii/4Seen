@@ -188,17 +188,19 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
   )
 }
 
+/** cursorul glisează doar cu transform (cqw = lățimea pistei) */
+const SLIDE = "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+
 /** glisorul din referință: opriri (puncte goale), partea parcursă albă, poziția (punct alb mare) */
 function Track({ p, stops, from, to, label }: { p: number; stops: number[]; from: string; to: string; label: string }) {
   const v = Math.min(1, Math.max(0, p))
   return (
     <div className="mt-auto pt-3">
-      <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)} className="relative mx-1 h-3">
+      <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)} className="@container relative mx-1 h-3">
         <span className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/14" />
-        <motion.span
-          className="absolute top-1/2 left-0 h-[2px] -translate-y-1/2 rounded-full bg-ink"
-          animate={{ width: `${v * 100}%` }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        <span
+          className={cn("absolute inset-x-0 top-1/2 h-[2px] origin-left -translate-y-1/2 rounded-full bg-ink", SLIDE)}
+          style={{ transform: `scaleX(${v})` }}
         />
         {stops.map((s, k) => (
           <span
@@ -207,10 +209,9 @@ function Track({ p, stops, from, to, label }: { p: number; stops: number[]; from
             style={{ left: `${s * 100}%` }}
           />
         ))}
-        <motion.span
-          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink shadow-[0_0_0_3px_rgb(255_255_255/0.14),0_0_10px_rgb(255_255_255/0.45)]"
-          animate={{ left: `${v * 100}%` }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        <span
+          className={cn("absolute top-1/2 left-0 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink shadow-[0_0_0_3px_rgb(255_255_255/0.14),0_0_10px_rgb(255_255_255/0.45)]", SLIDE)}
+          style={{ transform: `translateX(${v * 100}cqw)` }}
         />
       </div>
       <div className="mt-1 flex justify-between gap-2 text-[10px] text-ink-3">

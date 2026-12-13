@@ -13,7 +13,7 @@ Serverul de pe Mac e oprit: demo-ul rulează de acum doar la tine.
 1. Instalezi Git for Windows, Python 3.12 și driverul NVIDIA la zi.
 2. Clonezi repo-ul și faci mediul Python cu PyTorch pe CUDA (pașii 1–2).
 3. Descarci modelele (pasul 3).
-4. Dezarhivezi `4seen-clipuri.zip` primit de la Ștefan în `videos/real/` (pasul 4).
+4. Verifici că ai cele 6 clipuri în `videos/real/` (vin cu repo-ul, pasul 4).
 5. Pornești serverul: `./demo.sh` (pasul 5) și verifici http://localhost:8765.
 6. Pornești linkul public: `./public.sh 8765` într-o a doua fereastră (pasul 6).
 7. Trimiți linkul echipei, îl verifici de pe telefon și apeși „Resetează demo” înainte de prezentare.
@@ -24,7 +24,6 @@ Serverul de pe Mac e oprit: demo-ul rulează de acum doar la tine.
 - [Git for Windows](https://git-scm.com/download/win) (include Git Bash)
 - [Python 3.12](https://www.python.org/downloads/release/python-3120/) (bifează „Add python.exe to PATH”)
 - ~10 GB liberi
-- Arhiva `4seen-clipuri.zip` (cele 6 clipuri Beach, Please!, ~430 MB), primită separat
 
 Toate comenzile de mai jos se dau în **Git Bash**.
 
@@ -37,6 +36,8 @@ git pull origin main
 ```
 
 Dacă ai deja repo-ul: `git checkout main && git pull`.
+
+Clonarea descarcă și cele 6 clipuri (~370 MB), deci durează câteva minute.
 
 ## 2. Mediul Python, cu PyTorch pe CUDA
 
@@ -66,7 +67,7 @@ Modelul de schelete (`yolo11m-pose.pt`) se descarcă singur la prima pornire.
 
 ## 4. Clipurile
 
-Dezarhivează `4seen-clipuri.zip` în `videos/real/`, ca să ai:
+Vin cu repo-ul. Verifică să ai:
 
 ```
 videos/real/bp_albert_foh_2024.mp4
@@ -75,8 +76,9 @@ videos/real/bp_albert_fata_2024.mp4
 videos/real/bp_ursaru_scena_2026.mp4
 videos/real/bp_ursaru_multime_2026.mp4
 videos/real/bp_lung_zi_2024.mp4
-videos/real/SURSE.md
 ```
+
+Dacă lipsesc, rulează `git pull` încă o dată.
 
 ## 5. Pornire
 

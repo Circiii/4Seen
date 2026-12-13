@@ -9,7 +9,7 @@
    - `--area` e suprafața văzută de fiecare cameră, în m². Din ea se calculează densitatea.
    - În Git Bash: `./demo.sh`.
    - Interfața e deja construită în `static/app/`. Nu aveți nevoie de Node.
-   - Clipurile din `videos/real/` nu sunt în repo. Copiați folderul pe laptop înainte.
+   - Cele 6 clipuri sunt în repo, în `videos/real/`.
    - `--crowd` numără oamenii din fiecare cadru. La prima pornire descarcă modelul (~640 MB), deci rulați o dată cu internet.
    - Porniți-l cu câteva minute înainte și închideți pe laptop ce consumă mult (alte servere, simulatoare, alte taburi cu 4seen). Totul rulează pe același procesor grafic: cu cât e mai liber, cu atât camerele analizează mai multe cadre pe secundă.
 2. Pe laptop deschideți http://localhost:8765, pe tot ecranul (F11).

@@ -87,7 +87,7 @@ cd Hackstage_SanFrancisco
 
 - Toate cele șase camere sunt filmări Beach, Please!: fața scenei (`foh`), mulțimea de la Main Stage (`main`, inclusiv primele rânduri și un cadru fix de peste 2 minute) și Scena 2 (`s2`). Densitate, număr de oameni și schelete, fără alarme false.
 - Alertele vin din „Incident de test” sau live, de la camera unui telefon (căderea, „Semnal ajutor”).
-- Clipurile nu sunt în repo. Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
+- Cele 6 clipuri sunt în repo, în `videos/real/`. Sursele sunt în `videos/real/SURSE.md`.
 - Centrul de comandă: http://localhost:8765
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.
 - Alte echipe: M2, M3 (medici); S1, S2, S3 (securitate); W1, W2 (stewarzi).

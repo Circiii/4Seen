@@ -143,7 +143,7 @@ function Single({ id }: { id: string }) {
           time={`${new Date().toLocaleDateString("ro-RO")} · ${clock}`}
         >
           {live ? (
-            <LiveImg id={id} alt={`Imaginea camerei ${id.toUpperCase()}`} className="size-full object-contain" onSize={(_, h) => setRes(h)} />
+            <LiveImg big id={id} alt={`Imaginea camerei ${id.toUpperCase()}`} className="size-full object-contain" onSize={(_, h) => setRes(h)} />
           ) : (
             <NoSignal>{c.status === "pauză" ? "Camera e pe pauză" : "Camera nu are semnal"}</NoSignal>
           )}

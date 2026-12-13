@@ -1734,33 +1734,39 @@ def _wake_viewers(cid):
 
 
 @app.websocket("/ws/view/{cid}")
-async def ws_view(ws: WebSocket, cid: str, ack: int = 0):
+async def ws_view(ws: WebSocket, cid: str, ack: int = 0, w: int = 0):
     """Imaginea camerei: fiecare cadru nou de afișat (JPEG) ca mesaj binar, imediat ce există; după o
     așteptare trimitem direct cel mai nou cadru, nu pe cele sărite. Cameră necunoscută sau ștearsă: cod 4004.
-    Cu ?ack=1 (recomandat): după fiecare cadru așteptăm un mesaj de la client („gata”) înainte de următorul,
-    deci un client lent nu adună cadre nici în rețea, nici în browser."""
+    Cu ?ack=N (recomandat 1–2): cel mult N cadre trimise și neconfirmate; clientul confirmă fiecare cadru primit
+    cu un mesaj („gata”), deci un client lent nu adună cadre nici în rețea, nici în browser. Prin tunel, 2 cadre
+    pe drum ascund timpul dus-întors. Cu ?w=640 (sau mai puțin): varianta mică, pentru cardurile mici."""
     await ws.accept()
     cam = CAMERAS.get(cid)
     if cam is None:
         await ws.close(code=4004, reason="camera necunoscută")
         return
+    credits = max(1, min(int(ack), 4)) if ack else 0
+    small = 0 < w <= 960
     ev = asyncio.Event()
     VIEWERS.setdefault(cid, set()).add(ev)
-    ready = {"ok": True}
+    cam.viewers += 1
+    if small:
+        cam.small_viewers += 1
+    sent = {"n": 0}  # cadre trimise și încă neconfirmate
 
-    async def listen():  # orice mesaj de la client = gata pentru următorul cadru
+    async def listen():  # orice mesaj de la client = un cadru confirmat
         while (await ws.receive())["type"] != "websocket.disconnect":
-            ready["ok"] = True
+            sent["n"] = max(0, sent["n"] - 1)
             ev.set()
 
     closed = asyncio.ensure_future(listen())
     last = 0
     try:
         while not closed.done() and CAMERAS.get(cid) is cam:
-            seq, jpg = cam.view()
-            if seq != last and jpg is not None and (ready["ok"] or not ack):
+            seq, jpg = cam.view(small)
+            if seq != last and jpg is not None and (not credits or sent["n"] < credits):
                 last = seq
-                ready["ok"] = False
+                sent["n"] += 1
                 await ws.send_bytes(jpg)  # așteaptă dacă bufferul de trimitere e plin, apoi luăm cel mai nou
                 continue
             ev.clear()
@@ -1774,6 +1780,9 @@ async def ws_view(ws: WebSocket, cid: str, ack: int = 0):
     finally:
         closed.cancel()
         VIEWERS.get(cid, set()).discard(ev)
+        cam.viewers = max(0, cam.viewers - 1)
+        if small:
+            cam.small_viewers = max(0, cam.small_viewers - 1)
 
 
 def lan_ip():

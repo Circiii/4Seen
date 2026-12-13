@@ -41,10 +41,14 @@ def pick_device():
 _MODEL_LOCK = threading.Lock()
 
 # afișare separată de inferență: fiecare cadru primit e compus cu ultimul overlay cunoscut
-DISPLAY_FPS = 15  # maxim pe cameră
+DISPLAY_FPS = int(os.environ.get("FOURSEEN_VIEW_FPS", 30))  # camera deschisă mare (clipurile au 30)
+CARD_FPS = 15  # altfel (carduri, clipul alertei): fiecare al doilea cadru; mai des ar încetini analiza (GIL)
 DISPLAY_QUALITY = 75
+SMALL_W, SMALL_QUALITY = 640, 70  # varianta pentru cardurile mici, codată doar cât timp o cere cineva
+TRACK_W = 640  # între inferențe capetele și scheletele urmează imaginea (flux optic LK) la lățimea asta
 HEAD_GROW = 1.3  # capetele se mișcă între două inferențe: pixelăm o zonă cu 30% mai mare
 OVERLAY_MAX_AGE = 1.0  # fără inferență mai nouă de atât, nu mai afișăm (fețele n-ar mai fi acoperite sigur)
+OVERLAY_TRACK_AGE = 3.0  # la fel, dar cu capetele urmărite cadru cu cadru (_follow): pozițiile rămân la zi
 
 # camere live (telefon, webcam, link)
 RAW_FPS = 8.0  # cadre/s păstrate pentru modelul video de bătaie (eșantionează 16 din ultimele 4 s)
@@ -52,6 +56,12 @@ RECOVER_S = 1.5  # atâtea secunde fără „la sol” = persoana s-a ridicat (c
 WARMUP_S = 2.5  # după conectare / revenirea semnalului: fără alerte (urmele și fluxul nu sunt încă stabile)
 STALE_S = 3.0  # telefon: fără cadre valide atâta timp = „fără semnal”
 MIN_SIDE = 32  # cadre mai mici de atât nu se analizează
+
+
+def small_gray(gray):
+    """Imaginea gri micșorată la TRACK_W, pentru fluxul optic al afișării."""
+    H, W = gray.shape[:2]
+    return cv2.resize(gray, (TRACK_W, max(1, round(H * TRACK_W / W))), interpolation=cv2.INTER_AREA)
 
 
 def decode_frame(buf):
@@ -295,6 +305,10 @@ class Camera(threading.Thread):
         self.overlay = None
         self.view_seq = 0
         self.view_fps = 0.0
+        self.latest_small = None
+        self.viewers = 0  # clienți /ws/view ai camerei (îi numără app.py); doar vederea mare primește DISPLAY_FPS
+        self.small_viewers = 0  # dintre ei, cei care vor varianta mică (cardurile)
+        self._dv = None  # overlay-ul urmărit între inferențe (doar firul sursei)
         self.on_view = None  # apelat după fiecare cadru de afișat nou (app.py trimite cadrul la /ws/view)
         self._view_due = 0.0
         self._view_last = 0.0
@@ -370,10 +384,10 @@ class Camera(threading.Thread):
         with self.jpeg_lock:
             return self.latest_jpeg
 
-    def view(self):
-        """(număr de ordine, JPEG) pentru ultimul cadru de afișat."""
+    def view(self, small=False):
+        """(număr de ordine, JPEG) pentru ultimul cadru de afișat; small: varianta de SMALL_W, dacă există."""
         with self.jpeg_lock:
-            return self.view_seq, self.latest_jpeg
+            return self.view_seq, (small and self.latest_small) or self.latest_jpeg
 
     def push(self, jpeg):
         """Cadru JPEG de la telefon; dacă cel anterior n-a fost preluat încă, e înlocuit."""
@@ -1090,24 +1104,44 @@ class Camera(threading.Thread):
                 turb.append((ix / gw, iy / gh, (ix + 1) / gw, (iy + 1) / gh, col))
         people = [(tr.kp, tr.box, tr.state, tr.label) for tr in list(self.tracks.values())
                   if tr.box is not None and now - tr.last_seen <= 0.3]
-        return {"gen": gen, "t": now, "wh": (W, H), "heads": heads, "turb": turb, "people": people}
+        g = small_gray(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))  # de aici pornește urmărirea pe cadrele următoare
+        return {"gen": gen, "t": now, "wh": (W, H), "heads": heads, "turb": turb, "people": people, "g": g}
 
     def _show(self, frame, gen):
         """Cadrul de afișat (max DISPLAY_FPS): cadrul brut + ultimul overlay al inferenței, JPEG."""
         now = time.time()
-        period = 1.0 / DISPLAY_FPS
+        period = 1.0 / (DISPLAY_FPS if self.viewers > self.small_viewers else min(CARD_FPS, DISPLAY_FPS))
         if now < self._view_due - 0.25 * period:
             return
         ov = self.overlay
         # fără inferență pe scena asta (încă) sau prea veche: nu arătăm nimic, fețele n-ar fi acoperite
-        if ov is None or ov["gen"] != gen or now - ov["t"] > OVERLAY_MAX_AGE:
+        if ov is None or ov["gen"] != gen or now - ov["t"] > OVERLAY_TRACK_AGE:
+            self._dv = None
+            return
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        try:
+            ov = self._follow(ov, gray)
+        except Exception:  # urmărirea e doar pentru fluiditate: fără ea desenăm overlay-ul cum a venit
+            self._dv = None
+        if "lost" not in ov and now - ov["t"] > OVERLAY_MAX_AGE:  # neurmărit: limita de dinainte
             return
         self._view_due = max(self._view_due + period, now)
-        j = self._compose(frame, ov, now)
-        if j is None:
+        out = self._compose(frame, gray, ov, now)
+        ok, j = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, DISPLAY_QUALITY])
+        if not ok:
             return
+        j, js = j.tobytes(), None
+        if self.small_viewers > 0:
+            if out.shape[1] > 1.2 * SMALL_W:
+                small = cv2.resize(out, (SMALL_W, round(out.shape[0] * SMALL_W / out.shape[1])),
+                                   interpolation=cv2.INTER_AREA)
+                ok, js = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, SMALL_QUALITY])
+                js = js.tobytes() if ok else None
+            else:
+                js = j
         with self.jpeg_lock:
             self.latest_jpeg = j
+            self.latest_small = js
             self.view_seq += 1
             self.ring.append((now, j))
             while self.ring and now - self.ring[0][0] > self.ring_secs:
@@ -1119,15 +1153,67 @@ class Camera(threading.Thread):
         if self.on_view is not None:
             self.on_view()
 
-    def _compose(self, frame, ov, now):
+    def _follow(self, ov, gray):
+        """Între două inferențe, capetele și scheletele ultimei inferențe urmează imaginea (flux optic LK de la
+        cadrul analizat la cel afișat), ca să nu sară o dată la câteva cadre. Fiecare schelet se mută cu mediana
+        punctelor lui urmărite; un cap pierdut rămâne pe loc și se pixelează mai larg (_compose)."""
+        g = small_gray(gray)
+        dv = self._dv
+        if dv is None or dv["src"] is not ov:
+            if ov.get("g") is None or ov["g"].shape != g.shape:
+                self._dv = None
+                return ov
+            dv = {"src": ov, "g": ov["g"], "heads": [list(h) for h in ov["heads"]], "lost": [False] * len(ov["heads"]),
+                  "people": [(np.array(kp, np.float32), np.array(box, np.float32), st, lb)
+                             for kp, box, st, lb in ov["people"]]}
+        s = g.shape[1] / ov["wh"][0]  # coordonatele overlay-ului -> imaginea mică
+        pts, owner = [], []
+        for i, (a, b, c, d) in enumerate(dv["heads"]):
+            pts.append(((a + c) / 2 * s, (b + d) / 2 * s))
+            owner.append(-1 - i)
+        for j, (kp, _, _, _) in enumerate(dv["people"]):
+            for p in kp:
+                if p[2] > 0.3:
+                    pts.append((p[0] * s, p[1] * s))
+                    owner.append(j)
+        if pts:
+            p0 = np.array(pts, np.float32).reshape(-1, 1, 2)
+            p1, st, _ = cv2.calcOpticalFlowPyrLK(dv["g"], g, p0, None, winSize=(21, 21), maxLevel=3,
+                                                 criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 15, 0.03))
+            dd = (p1 - p0).reshape(-1, 2) / s
+            good = st.reshape(-1).astype(bool) & (np.abs(dd).max(axis=1) < 0.12 * ov["wh"][0])
+            per = {}
+            for k, o in enumerate(owner):
+                if o < 0:
+                    if good[k]:
+                        h = dv["heads"][-1 - o]
+                        h[0] += dd[k, 0]; h[2] += dd[k, 0]; h[1] += dd[k, 1]; h[3] += dd[k, 1]
+                    else:
+                        dv["lost"][-1 - o] = True
+                elif good[k]:
+                    per.setdefault(o, []).append(dd[k])
+            for j, ds in per.items():
+                dx, dy = np.median(np.array(ds), axis=0)
+                kp, box = dv["people"][j][:2]
+                kp[:, 0] += dx
+                kp[:, 1] += dy
+                box += (dx, dy, dx, dy)
+        dv["g"] = g
+        self._dv = dv
+        return dict(ov, heads=dv["heads"], people=dv["people"], lost=dv["lost"])
+
+    def _compose(self, frame, g, ov, now):
         H, W = frame.shape[:2]
         sx, sy = W / ov["wh"][0], H / ov["wh"][1]
         # aspect de cameră de supraveghere: imaginea aproape alb-negru, doar detecțiile rămân colorate
-        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         out = cv2.addWeighted(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), 0.88, frame, 0.12, -6)
-        # pixelare cap (fără fețe) pe ultimele capete știute, mărite; cu cât overlay-ul e mai vechi, cu atât mai mult
-        grow = HEAD_GROW + 0.5 * min(1.0, now - ov["t"])
-        for a, b, c, d in ov["heads"]:
+        # pixelare cap (fără fețe) pe ultimele capete știute, mărite; cu cât overlay-ul e mai vechi, cu atât mai mult.
+        # Capetele urmărite (_follow) cresc mai încet; cele pierdute sau neurmărite, ca înainte de urmărire.
+        age = now - ov["t"]
+        lost = ov.get("lost")
+        for i, (a, b, c, d) in enumerate(ov["heads"]):
+            tracked = lost is not None and i < len(lost) and not lost[i]
+            grow = HEAD_GROW + (0.3 * min(1.0, age) if tracked else 0.5 * min(2.0, age))
             cx, cy = (a + c) / 2 * sx, (b + d) / 2 * sy
             hw, hh = (c - a) / 2 * sx * grow, (d - b) / 2 * sy * grow
             x1, y1, x2, y2 = int(max(0, cx - hw)), int(max(0, cy - hh)), int(min(W, cx + hw)), int(min(H, cy + hh))
@@ -1157,5 +1243,4 @@ class Camera(threading.Thread):
                 cv2.rectangle(out, (x1, y1), (x2, y2), col, 2 * sc, cv2.LINE_AA)
                 if label:
                     put_text(out, label, (x1 + 4, max(18 * sc, y1 - 8)), 0.55 * sc, (255, 255, 255), sc, bg=col)
-        ok, jpg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, DISPLAY_QUALITY])
-        return jpg.tobytes() if ok else None
+        return out

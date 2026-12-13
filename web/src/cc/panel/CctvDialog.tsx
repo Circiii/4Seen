@@ -41,8 +41,11 @@ export function CctvDialog() {
       <DialogPortal>
         <DialogOverlay className="bg-black/55 supports-backdrop-filter:backdrop-blur-[14px]" />
         <DialogPrimitive.Content
-          className="glass-light fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-48px)] -translate-x-1/2 -translate-y-1/2 flex-col p-3 outline-none duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.98] data-closed:duration-150"
-          style={{ width: cctv === "wall" ? "min(1100px, calc(100vw - 64px))" : "min(1240px, calc(100vw - 64px))" }}
+          className={cn(
+            "glass-light fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-48px)] -translate-x-1/2 -translate-y-1/2 flex-col p-3 outline-none duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.98] data-closed:duration-150",
+            cctv === "wall" ? "w-[min(1100px,calc(100vw-64px))]" : "w-[min(1240px,calc(100vw-64px))]",
+            "max-md:max-h-[calc(100svh-24px)] max-md:w-[calc(100vw-24px)]",
+          )}
         >
           {cctv === "wall" ? <Wall /> : cctv && valid ? <Single id={cctv} /> : null}
         </DialogPrimitive.Content>
@@ -125,17 +128,18 @@ function Single({ id }: { id: string }) {
           <button
             type="button"
             onClick={() => setCctv("wall")}
-            className="glass-pill flex h-8 shrink-0 items-center gap-1.5 px-3.5 text-[13px] text-ink-2 transition-colors duration-150 hover:text-ink"
+            aria-label="Toate camerele"
+            className="glass-pill flex h-8 shrink-0 items-center gap-1.5 px-3.5 text-[13px] text-ink-2 transition-colors duration-150 hover:text-ink max-sm:px-2"
           >
             <SquaresFourIcon className="size-4" aria-hidden />
-            Toate camerele
+            <span className="max-sm:hidden">Toate camerele</span>
           </button>
         )}
       </Head>
-      <div className="flex min-h-0 gap-3">
+      <div className="flex min-h-0 gap-3 max-md:flex-col max-md:overflow-y-auto">
         <Frame
           big
-          className="aspect-video min-w-0 flex-1 self-start [&_canvas]:object-contain!"
+          className="aspect-video min-w-0 flex-1 self-start max-md:w-full max-md:flex-none [&_canvas]:object-contain!"
           rec={live ? "REC · LIVE" : c.status === "pauză" ? "PAUZĂ" : "FĂRĂ SEMNAL"}
           cam={`${id.toUpperCase()}${res ? ` · ${res}p` : ""}`}
           box={live ? box : null}
@@ -169,7 +173,7 @@ function Side({ id, c }: { id: string; c: CamState }) {
   const source = c.kind === "demo" || !c.label ? KIND[c.kind ?? "demo"] : c.label
 
   return (
-    <aside className="flex w-[272px] shrink-0 flex-col gap-2 overflow-y-auto">
+    <aside className="flex w-[272px] shrink-0 flex-col gap-2 overflow-y-auto max-md:w-full max-md:overflow-visible">
       <div className="glass-inset px-3.5 py-3">
         <p className="flex items-center gap-1.5 truncate text-[12px] text-ink-2">
           <span className={cn("size-1.5 shrink-0 rounded-full", live ? "bg-go" : "bg-ink-3")} />

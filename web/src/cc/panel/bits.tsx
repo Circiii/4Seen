@@ -109,7 +109,7 @@ export function Frame({
       <span aria-hidden className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(0deg,rgb(255_255_255/0.035)_0_1px,transparent_1px_3px)]" />
       <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgb(0_0_0/0.5))]" />
       {box && (
-        <span aria-hidden className={cn("pointer-events-none absolute border border-crit/85", big ? "inset-[16%_22%_9%_18%]" : "inset-[30%_16%_9%_14%]")}>
+        <span aria-hidden className={cn("pointer-events-none absolute border border-crit/85", big ? "inset-[max(16%,60px)_22%_9%_18%]" : "inset-[max(30%,46px)_16%_9%_14%]")}>
           <span className={cn("absolute bottom-full -left-px mb-px rounded-[3px] bg-crit px-1.5 font-medium whitespace-nowrap text-white", big ? "h-6 text-[12.5px] leading-6" : "h-[18px] text-[10.5px] leading-[18px]")}>
             {box}
           </span>

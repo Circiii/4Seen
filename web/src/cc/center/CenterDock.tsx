@@ -11,7 +11,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { DOCK_H, GAP, RAIL_L, RAIL_R } from "@/cc/layout"
 import { useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { VENUE } from "@/cc/map/geo"
 import { isFuture } from "@/cc/map/model"
 import { LAYER_KEYS, useMapUi, type LayerKey } from "@/cc/map/mapStore"
 import { GLASS_DOT } from "@/cc/map/markers"
@@ -32,10 +31,12 @@ export function CenterDock() {
   )
 }
 
-// ---------- butoanele hărții: ca în referință, doar zoom și recentrare ----------
+// ---------- butoanele hărții: zoom, recentrare și vederea (relief sau de sus) ----------
 function MapButtons() {
   const ctl = useMapUi((s) => s.ctl)
   const satOk = useMapUi((s) => s.satOk)
+  const view3d = useMapUi((s) => s.view3d)
+  const bearing = useMapUi((s) => s.bearing)
   const demo = useStore((s) => s.mode === "demo")
   return (
     <div className="absolute bottom-full left-0 right-0 mb-3 flex items-end gap-2">
@@ -48,9 +49,12 @@ function MapButtons() {
       <Round label="Micșorează" onClick={() => ctl?.zoomOut()}>
         <MinusIcon className="size-4" />
       </Round>
+      <Round label={view3d ? "Vedere de sus" : "Vedere în relief"} onClick={() => useMapUi.getState().setView3d(!view3d)}>
+        <span className="text-[11.5px] font-semibold tracking-[0.02em] tnum">{view3d ? "2D" : "3D"}</span>
+      </Round>
       {/* sursa imaginilor, discret, în colțul hărții */}
       <span className="fs-halo ml-auto flex min-w-0 items-center gap-1.5 text-[11px] text-ink-3">
-        <NavigationArrowIcon weight="fill" className="size-3 shrink-0" style={{ transform: `rotate(${45 - VENUE.bearing}deg)` }} aria-label="Nordul" />
+        <NavigationArrowIcon weight="fill" className="size-3 shrink-0" style={{ transform: `rotate(${45 - bearing}deg)` }} aria-label="Nordul" />
         <span className="truncate">
           Amplasare orientativă{demo ? " · date simulate" : ""}
           {satOk === false ? " · fără imagini satelitare" : " · Esri, Maxar"}

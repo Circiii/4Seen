@@ -89,6 +89,8 @@ export function parseCamKey(key: string): Record<string, CamPlace & { live: bool
 }
 
 // ---------- riscul pe zone ----------
+/** densitatea tipică pe tip de zonă (p/m²), când serverul nu trimite una */
+export const DEF_DENS: Record<string, number> = { stage_front: 3.2, stage_crowd: 1.6, food: 0.6, bar: 1.2, entrance: 0.9, toilets: 0.8, camping: 0.15 }
 /** prognoza se arată doar dacă există (în Live nu există) */
 export const isFuture = (view: string, fcStep: number, risk: Risk | null | undefined) =>
   view === "next" && fcStep > 0 && risk?.forecast_available !== false

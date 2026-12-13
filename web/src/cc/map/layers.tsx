@@ -7,7 +7,7 @@ import type { Feature, FeatureCollection, LineString, Point, Polygon } from "geo
 import { useStore } from "@/lib/store"
 import { useNow } from "@/lib/hooks"
 import { camGeometry, cone, crowdPoints, FENCE, ll, rectPoly, ring } from "./geo"
-import { activeIncident, alertCams, camKeyOf, isFuture, parseCamKey, routeLines, zoneRisk } from "./model"
+import { activeIncident, alertCams, camKeyOf, DEF_DENS, isFuture, parseCamKey, routeLines, zoneRisk } from "./model"
 import { useMapUi } from "./mapStore"
 import { palette, rgba } from "./palette"
 import { SLOT } from "./style"
@@ -89,7 +89,6 @@ export function ZoneLayers() {
 
 // ---------- mulțimea: hartă de căldură din densitatea pe zone (p/m²) ----------
 // culoarea vine din riscul zonei, ca peste tot: alb când e liniște, chihlimbar ridicat, roșu critic
-const DEF_DENS: Record<string, number> = { stage_front: 3.2, stage_crowd: 1.6, food: 0.6, bar: 1.2, entrance: 0.9, toilets: 0.8, camping: 0.15 }
 const HEAT = [
   { id: "crowd-calm", filter: ["<", LV, 2], tone: "ink", max: 0.18 },
   { id: "crowd-warn", filter: ["==", LV, 2], tone: "warn", max: 0.24 },

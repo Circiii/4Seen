@@ -222,18 +222,30 @@ export const SEA_RING: [number, number][] = [...COAST, [28.8, 43.91], [28.8, 43.
 export const MAX_BOUNDS: [number, number, number, number] = [28.59, 43.94, 28.73, 44.01]
 
 /**
+ * Vederea în relief: privim incinta dinspre intrare spre mare, înclinat, puțin rotit spre stânga ca scenele
+ * să-și arate și o latură, nu doar fața. Marea rămâne în partea de sus a ecranului.
+ */
+export const VIEW_3D = { pitch: 54, turn: -24 } as const
+
+/**
  * Camera care încadrează gardul în zona liberă dintre coloane (w × h px = tot ecranul), cu sus = spre mare.
  * Padding-ul (MAP_PADDING) rămâne pe cameră, deci și zborurile la incidente se centrează în zona liberă.
- * MapLibre: la zoom z lumea are 512·2^z px.
+ * MapLibre: la zoom z lumea are 512·2^z px. În relief (view3d) aceeași încadrare, înclinată și rotită.
  */
-export function venueCamera(w: number, h: number, pad: Padding = MAP_PADDING) {
+export function venueCamera(w: number, h: number, view3d = false, pad: Padding = MAP_PADDING) {
   const s = VENUE.metersPerUnit
   const wm = (FENCE.x1 - FENCE.x0) * s
   const hm = (FENCE.y1 - FENCE.y0) * s
   // ecran mic: nu lăsăm zona liberă sub 240 px, ca harta să nu se micșoreze absurd
   const fw = Math.max(240, w - pad.left - pad.right)
   const fh = Math.max(200, h - pad.top - pad.bottom)
-  const mpp = Math.max(wm / fw, hm / fh) * 1.04
-  const zoom = Math.log2((40075016.686 * Math.cos(PHI)) / (512 * mpp))
-  return { center: toLngLat(FENCE_CENTER[0], FENCE_CENTER[1]), zoom, bearing: VENUE.bearing, padding: pad }
+  const center = toLngLat(FENCE_CENTER[0], FENCE_CENTER[1])
+  const zoomFor = (mpp: number) => Math.log2((40075016.686 * Math.cos(PHI)) / (512 * mpp))
+  if (!view3d) return { center, zoom: zoomFor(Math.max(wm / fw, hm / fh) * 1.04), bearing: VENUE.bearing, pitch: 0, padding: pad }
+  // în relief: dreptunghiul rotit, iar adâncimea se strânge cu înclinarea (aproximativ cos)
+  const t = Math.abs(VIEW_3D.turn) * RAD
+  const sw = wm * Math.cos(t) + hm * Math.sin(t)
+  const sh = (wm * Math.sin(t) + hm * Math.cos(t)) * Math.cos(VIEW_3D.pitch * RAD)
+  const zoom = zoomFor(Math.max(sw / fw, sh / fh) * 1.02)
+  return { center, zoom, bearing: VENUE.bearing + VIEW_3D.turn, pitch: VIEW_3D.pitch, padding: pad }
 }

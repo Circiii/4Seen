@@ -29,7 +29,7 @@ function read(name: string, ctx: CanvasRenderingContext2D | null): RGB {
   return [d[0], d[1], d[2]]
 }
 
-const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i] * (1 - t) + b[i] * t)) as RGB
+export const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i] * (1 - t) + b[i] * t)) as RGB
 
 export function palette(): Palette {
   if (cache) return cache

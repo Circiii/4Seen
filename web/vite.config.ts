@@ -4,7 +4,8 @@ import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
 // Build-ul intră în ../static/app și e servit de FastAPI (fără Node pe laptopul de demo).
-const API = "http://localhost:8770"
+// FS_API: alt server pentru dezvoltare (de ex. o instanță de test pe alt port)
+const API = process.env.FS_API ?? "http://localhost:8770"
 
 export default defineConfig({
   base: "/static/app/",

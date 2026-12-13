@@ -283,3 +283,11 @@
     --tw-exit-translate-x: 0; --tw-exit-translate-y: 0; --tw-exit-scale: 1; --tw-exit-rotate: 0;
   }
 }
+
+/* ---------- harta pe telefon ---------- */
+/* pe ecranul mic etichetele se suprapun: rămân iconițele, numele scenelor și textul incidentului activ */
+@media (max-width: 767px) {
+  .maplibregl-map .fs-halo.flex-col,
+  .maplibregl-map .fs-halo.bottom-full { display: none; }
+  .maplibregl-map button[aria-label^="Incident"]:not(:has(.fs-ping)) > .glass-pill { display: none; }
+}

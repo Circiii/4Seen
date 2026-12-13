@@ -56,6 +56,10 @@ RECOVER_S = 1.5  # atâtea secunde fără „la sol” = persoana s-a ridicat (c
 # fluxul optic doar între cadre analizate la cel mult atâtea secunde distanță: mai rar (sub ~3 cadre/s) mulțimea
 # calmă de aproape arată haotic și dă turbulență falsă (măsurat pe clipurile BP: curat până la 0,33 s, fals de la 0,5 s)
 FLOW_MAX_DT = 0.35
+# CONFLICT doar într-un grup mic: în mosh pit modelul video vede „bătaie”, iar urmărirea live pierde oameni în
+# mișcarea rapidă (4–5 persoane raportate dintr-un mosh de ~40). Numărătoarea mulțimii (crowd.py, la câteva secunde)
+# nu depinde de urmărire: mosh-ul demo 37–55, bătaia demo 3–5.
+CONFLICT_MAX_CROWD = 12
 WARMUP_S = 2.5  # după conectare / revenirea semnalului: fără alerte (urmele și fluxul nu sunt încă stabile)
 STALE_S = 3.0  # telefon: fără cadre valide atâta timp = „fără semnal”
 MIN_SIDE = 32  # cadre mai mici de atât nu se analizează
@@ -948,6 +952,7 @@ class Camera(threading.Thread):
         frames = [clip[i] for i in idx]
         # câte persoane au fost în cadru la vârf, în aceleași ~4 s pe care le vede modelul
         peak = max([n for t, n in self.persons_hist if now - t <= violence.SPAN_S] or [self.persons])
+        crowd = int(self.crowd_count)  # 0 = încă nenumărat sau fără --crowd: rămâne doar regula de mai sus
         self.vp_busy, self.vp_last = True, now
 
         def work():
@@ -957,7 +962,7 @@ class Camera(threading.Thread):
                 # o secundă contează doar cu puțini oameni în cadru: în mosh pit modelul vede „bătaie”, dar acolo
                 # vârful pe 4 s e mereu ≥ 8 persoane (bătăile din clipurile demo: ≤ 6). Numărul de pe un singur cadru
                 # nu ajungea: în mosh coboară uneori la 4–6 și dădea CONFLICT fals înainte să apară turbulența.
-                few = max(peak, self.persons) <= 6
+                few = max(peak, self.persons) <= 6 and crowd <= CONFLICT_MAX_CROWD
                 self.vp_hits = self.vp_hits + 1 if (p > violence.THRESHOLD and few) else 0
                 # doi oameni apropiați (centrele la < 1,5 înălțimi de corp)
                 bx, close = getattr(self, "last_xyxy", []), None

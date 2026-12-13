@@ -28,7 +28,6 @@ const DENS_CRIT = 5
 
 const TEAM_ICON: Record<TeamType, Icon> = { medic: FirstAidKitIcon, sec: ShieldIcon, steward: IdentificationBadgeIcon }
 const KIND_ICON: Record<string, Icon> = { demo: FilmStripIcon, phone: DeviceMobileCameraIcon, webcam: LaptopIcon, link: LinkSimpleIcon }
-const KIND_LABEL: Record<string, string> = { demo: "Clip demo", phone: "Telefon", webcam: "Webcam", link: "Flux video" }
 const PLURAL: Record<TeamType, string> = { medic: "medici", sec: "echipe de securitate", steward: "stewarzi" }
 
 const TEAM_LABEL: Record<TeamStatus, string> = {
@@ -147,6 +146,18 @@ function Head({ title, sub, link }: { title: string; sub: string; link: boolean 
   )
 }
 
+/** câmpul fără imagine (cameră fără semnal, echipă): centrat în card, fără să iasă peste margine */
+function Plate({ icon: I, dim, children }: { icon: Icon; dim?: boolean; children?: ReactNode }) {
+  return (
+    <div className="relative mt-2.5 flex flex-col">
+      <div className="grid h-[66px] place-items-center rounded-[10px] border border-white/[0.06] bg-white/[0.025]">
+        <I weight="duotone" className={cn("size-8", dim ? "text-ink-3/70" : "text-ink-2")} aria-hidden />
+      </div>
+      {children}
+    </div>
+  )
+}
+
 /** cipul care stă peste marginea de jos a imaginii: „(T1) 7402” */
 function Chip({ icon: I, children }: { icon: Icon; children: ReactNode }) {
   return (
@@ -159,11 +170,11 @@ function Chip({ icon: I, children }: { icon: Icon; children: ReactNode }) {
   )
 }
 
-function StatusRow({ tone, label, right }: { tone: Tone | "off"; label: string; right: ReactNode }) {
+function StatusRow({ tone, label, right }: { tone: Tone | "off"; label: string; right?: ReactNode }) {
   return (
     <div className="mt-2.5 flex items-center justify-between gap-1.5">
       <span className={cn("flex h-[22px] items-center rounded-full border px-2 text-[11px] whitespace-nowrap", PILL[tone])}>{label}</span>
-      <span className="truncate text-[11px] text-ink-2 tnum">{right}</span>
+      {right != null && right !== "" && <span className="truncate text-[11px] text-ink-2 tnum">{right}</span>}
     </div>
   )
 }
@@ -233,25 +244,23 @@ function CamCard({ id }: { id: string }) {
   return (
     <Card onClick={() => useUI.getState().setCctv(id)} label={`${name}, ${zone}: ${label}. Deschide camera`} selected={alert}>
       <Head title={name} sub={sub} link />
-      <div className="relative mt-2.5 -mr-3.5 -ml-1 flex flex-col">
-        {live ? (
+      {live ? (
+        // imaginea iese peste marginea din dreapta, ca în referință
+        <div className="relative mt-2.5 -mr-3.5 -ml-1 flex flex-col">
           <div className="relative h-[66px] overflow-hidden rounded-l-[10px] bg-[#0d0d0e]">
             <LiveImg id={id} alt={`Imaginea camerei ${name}`} className="size-full object-cover opacity-90 [filter:grayscale(1)_contrast(1.08)_brightness(1.05)]" />
             <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,transparent_55%,rgb(0_0_0/0.45))]" />
           </div>
-        ) : (
-          // ca la echipe: un câmp de sticlă cu iconița, nu o cutie neagră goală
-          <div className="relative grid h-[66px] place-items-center overflow-hidden rounded-l-[10px] bg-[radial-gradient(120%_90%_at_50%_10%,rgb(255_255_255/0.1),rgb(255_255_255/0.02)_60%,transparent)]">
-            <VideoCameraSlashIcon weight="duotone" className="size-9 text-ink-3" aria-hidden />
-          </div>
-        )}
-        <Chip icon={KIND_ICON[c.kind ?? "demo"] ?? FilmStripIcon}>
-          {!live ? (KIND_LABEL[c.kind ?? "demo"] ?? "Cameră") : c.persons === 1 ? "1 persoană" : `${c.persons} persoane`}
-        </Chip>
-      </div>
-      <StatusRow tone={pillTone} label={label} right={live && dens != null ? `${nf(dens)} p/m²` : "–"} />
+          <Chip icon={KIND_ICON[c.kind ?? "demo"] ?? FilmStripIcon}>{c.persons === 1 ? "1 persoană" : `${c.persons} persoane`}</Chip>
+        </div>
+      ) : (
+        <Plate icon={VideoCameraSlashIcon} dim />
+      )}
+      <StatusRow tone={pillTone} label={label} right={live && dens != null ? `${nf(dens)} p/m²` : null} />
       <Field label="Zona" value={zone} />
-      <Track p={(dens ?? 0) / DENS_CRIT} stops={[0, 2 / DENS_CRIT, 3.5 / DENS_CRIT, 1]} from="0" to={`prag ${DENS_CRIT}`} label="Densitatea față de pragul critic" />
+      {live && (
+        <Track p={(dens ?? 0) / DENS_CRIT} stops={[0, 2 / DENS_CRIT, 3.5 / DENS_CRIT, 1]} from="0" to={`prag ${DENS_CRIT}`} label="Densitatea față de pragul critic" />
+      )}
     </Card>
   )
 }
@@ -311,12 +320,9 @@ function TeamCard({ id }: { id: string }) {
       selected={focused}
     >
       <Head title={t.id} sub={ROLE[t.type]} link={!!inc} />
-      <div className="relative mt-2.5 -mr-3.5 -ml-1 flex flex-col">
-        <div className="relative grid h-[66px] place-items-center overflow-hidden rounded-l-[10px] bg-[radial-gradient(120%_90%_at_50%_10%,rgb(255_255_255/0.13),rgb(255_255_255/0.02)_60%,transparent)]">
-          <I weight="duotone" className="size-10 text-ink-2" aria-hidden />
-        </div>
+      <Plate icon={I}>
         <Chip icon={MapPinIcon}>{here}</Chip>
-      </div>
+      </Plate>
       <StatusRow tone={teamTone(t)} label={TEAM_LABEL[t.status]} right={left != null ? `ETA ${mmss(left)}` : t.status === "liber" ? "la bază" : ""} />
       <Field label="Ținta" value={target ? `${target}${left != null && left > 0 ? ` · ${Math.max(1, Math.round(left / 60))} min` : ""}` : "Fără misiune"} />
       <Track p={p} stops={stops} from={start} to={inc ? inc.zone_name : end || "–"} label="Progresul pe traseu" />

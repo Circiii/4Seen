@@ -18,7 +18,7 @@ Ideea: Un sistem de siguranță pentru festivaluri care observă problemele din 
 | Cădere | Trunchi orizontal (unghi > 60°), corp întreg vizibil, timp la sol ≥ 3 s. Ignoră pe cine stă pe scaun (trunchi vertical) sau e prea aproape de cameră. Testat pe UR Fall (fall-05) și pe 19 clipuri (vezi „Rezultate verificate”). | live |
 | Contra-flux | Traiectorie împotriva sensului așteptat (sau a celui dominant, în modul `auto`), ≥ 1,2 s, corp întreg. | live |
 | Turbulență | Flux optic Farnebäck pe grilă 16×9. Presiune = densitate × varianța vitezei (Helbing 2007). Bază calibrată automat; alertă la ×3 față de normal timp de 2 s. | live |
-| Conflict | Euristică pe pose: încheietura/glezna lui A intră rapid în corpul lui B, repetat. Dacă există ponderile modelului video de bătăi, se adaugă și acesta. Slab în mosh pit și pe filmări regizate, deci confirmat de om. | live (euristic) |
+| Conflict | Euristică pe pose: încheietura/glezna lui A intră rapid în corpul lui B, repetat. Se adaugă modelul video de bătăi (X3D-M). Alerta cere un grup mic: cel mult 6 oameni urmăriți și cel mult 12 numărați în cadru, deci un mosh pit nu dă conflict. Confirmat de om. | live |
 | Confidențialitate | Capul fiecărei persoane e pixelat în stream și în clipuri. Fără recunoaștere facială, ID-uri anonime pe sesiune. Se salvează doar clipul de 10 s al unei alerte. | live |
 | Dispecerat (`app.py`) | Alege echipa potrivită (medic, securitate, steward) cu cel mai mic ETA. Dijkstra pe graful amplasamentului. Viteza pe fiecare alee vine din diagrama fundamentală Weidmann, v(ρ). Drumul tehnic și pit-ul ocolesc mulțimea. Arată și ruta naivă prin mulțime, cu timpul pierdut. | live |
 | Realocare | Dacă echipa nu confirmă în 45 s sau apasă „Nu pot”, se trimite următoarea. | live |
@@ -27,7 +27,7 @@ Ideea: Un sistem de siguranță pentru festivaluri care observă problemele din 
 | Pre-poziționare | Acoperire maximă greedy: zona cu vârf prognozat trebuie să aibă un medic la ≤ 2 min. Sistemul propune mutarea, omul apasă „Aprobă”. | live |
 | Jurnal de audit | Fiecare detecție, alocare, confirmare și rezolvare, cu oră. KPI: detecție→alocare, ETA mediu, câștigul rutei. | live |
 | Descriere automată a cadrului (`--caption`) | O linie de text despre cadrul alertei, de la un model vizual local mic (Qwen3-VL-2B, Apache-2.0). Rulează pe laptop. | opțional |
-| Numărare în mulțime densă (`--crowd`) | Estimează câți oameni sunt acolo unde YOLO nu mai vede indivizi (CLIP-EBC, MIT). | opțional, în lucru |
+| Numărare în mulțime densă (`--crowd`) | Estimează câți oameni sunt acolo unde YOLO nu mai vede indivizi (CLIP-EBC, MIT). Din număr și suprafața cadrului (`--area`) iese densitatea. | folosit în demo |
 
 Cele două componente opționale pot lipsi din demo. Restul sistemului nu depinde de ele.
 
@@ -76,16 +76,19 @@ Sursa: `eval/RESULTS.md` (script `eval_clips.py`). Clipurile rulează în timp r
 
 ## Rulare
 
-Demo cu patru camere din filmări reale de festival:
+Demo-ul e un simulator cu șase camere: clipuri redate în buclă ca fluxuri live, analizate în timp real.
 
 ```powershell
 cd Hackstage_SanFrancisco
-.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\scena.mp4:foh:off --cam cam2=videos\real\multime.mp4:main:off --cam cam3=videos\real\intrare.mp4:entr:off --cam cam4=videos\real\cadere.mp4:s2:off
+.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\intrare.mp4:entr:off --area cam6=150
 ```
 
-În Git Bash, aceleași patru camere pornesc cu `./demo.sh`.
+În Git Bash, aceleași șase camere pornesc cu `./demo.sh`.
 
-- CAM1 fața scenei (`foh`), CAM2 mulțimea de la Main Stage (`main`), CAM3 intrare (`entr`), CAM4 Scena 2 (`s2`).
+- CAM1 și CAM2: camerele oficiale Beach, Please! (fața scenei `foh`, mulțimea de la Main Stage `main`). Densitate și număr de oameni, fără alarme.
+- CAM3 mosh pit (`foh`), CAM4 Camping (`camp`), CAM5 Bar Vest (`barw`): clipuri publice cu cameră fixă. Turbulența, căderea și conflictul pornesc singure din detecție, la fiecare buclă.
+- CAM6 intrare (`entr`).
+- Clipurile nu sunt în repo. Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 - Centrul de comandă: http://localhost:8765
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.
 - Alte echipe: M2, M3 (medici); S1, S2, S3 (securitate); W1, W2 (stewarzi).
@@ -217,7 +220,8 @@ npm run build
 | Barlow Condensed (font) | OFL |
 
 Clipuri video:
-- Clipurile din demo și din evaluare vin de pe Pexels (Pexels License) și Mixkit (Mixkit Stock Video Free License), plus câteva din Wikimedia Commons și din seturi de cercetare. Autorul, sursa și licența fiecărui clip sunt în `eval/SOURCES.md`.
+- Simulatorul din demo: transmisiunile oficiale Beach, Please! de pe YouTube (doar pentru demo); GMDCSA24 (Alam et al., 2024, MIT) pentru cădere; *One Step Closer – Live in Philadelphia*, Wikimedia Commons, CC BY-SA 4.0, pentru mosh pit; AIRTLab Violence Detection Dataset (Bianculli et al., *Data in Brief* 33, 2020) pentru conflict. Detalii în `videos/real/SURSE.md`.
+- Clipurile din evaluare vin de pe Pexels (Pexels License) și Mixkit (Mixkit Stock Video Free License), plus câteva din Wikimedia Commons și din seturi de cercetare. Autorul, sursa și licența fiecărui clip sunt în `eval/SOURCES.md`.
 - *Johannesburg Pride 2013*, Wikimedia Commons, CC BY-SA 4.0;
 - *Crowd chanting… Girls Frontline Music Carnival*, Wikimedia Commons, CC BY-SA 4.0;
 - UR Fall Detection Dataset (Kępski & Kwolek), uz academic, doar pentru test.

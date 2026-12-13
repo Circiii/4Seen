@@ -6,14 +6,15 @@ import { MAP_PADDING } from "@/cc/layout"
 export type Padding = { top: number; bottom: number; left: number; right: number }
 
 /**
- * Unde stă schema pe pământ. lat/lon = punctul local (0, 0), colțul gardului dinspre mare și nord-est.
+ * Unde stă schema pe pământ. lat/lon = punctul local (0, 0) al grafului.
  * Incinta reală NIBIRU, unde are loc Beach, Please! (OSM way 1366545872, amenity=events_venue, ~20,5 ha),
- * între Costinești și Tuzla, la ~250–400 m de apă. Parcelele de aici merg pe 24° / 114°, iar marea e spre 114°
- * (est-sud-est), deci bearing = 114°: marea rămâne sus pe ecran, iar campingul Beach Please (OSM way 1300278469)
- * cade la stânga gardului, ca în schemă. metersPerUnit = 0,72: gardul (704 × 426 u) devine ~507 × 307 m,
- * lipit de latura dinspre mare a incintei. Zonele și scenele din interior rămân schematice („Amplasare orientativă”).
+ * între Costinești și Tuzla. Parcelele merg pe 24° / 114°; corpul principal al incintei are ~340 m pe 24°/204°
+ * și ~500 m pe 114°/294°. Gardul schemei (704 × 426 u) se întinde pe latura lungă: x spre 294°, y spre 24°,
+ * deci bearing = 204°. Așa scena mare (sus în schemă) stă pe latura de sud-sud-vest a incintei, cu fața spre
+ * nord-nord-est, ca scena principală reală, iar gardul (~500 × 302 m) cade în întregime pe teren, nu peste sat.
+ * Zonele și scenele din interior rămân schematice („Amplasare orientativă”).
  */
-export const VENUE = { lat: 43.96552, lon: 28.64699, bearing: 114, metersPerUnit: 0.72 } as const
+export const VENUE = { lat: 43.962414, lon: 28.645319, bearing: 204, metersPerUnit: 0.71 } as const
 
 /** gardul schemei (unități locale) */
 export const FENCE = { x0: 6, y0: -4, x1: 710, y1: 422 } as const

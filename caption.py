@@ -77,6 +77,11 @@ def preload():
     threading.Thread(target=_load, daemon=True).start()
 
 
+def loaded() -> bool:
+    """True după ce modelul s-a încărcat sau a eșuat: numărarea mulțimii pornește abia atunci."""
+    return _ready.is_set() or _failed.is_set()
+
+
 def clean(text: str) -> str | None:
     """Din răspunsul „people/state” face propoziția românească (sau None dacă nu se vede clar)."""
     t = text.lower()

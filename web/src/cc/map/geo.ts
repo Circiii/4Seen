@@ -17,7 +17,7 @@ export type Padding = { top: number; bottom: number; left: number; right: number
  * lor reală. Porțile, campingul și marginile gardului schemei nu au corespondent exact pe teren: zonele rămân
  * schematice („Amplasare orientativă”).
  */
-export const VENUE = { lat: 43.964978, lon: 28.638535, bearing: 231.7, metersPerUnit: 0.692, mirror: true } as const
+export const VENUE = { lat: 43.965302, lon: 28.638597, bearing: 231.7, metersPerUnit: 0.692, mirror: true } as const
 
 /** gardul schemei (unități locale) */
 export const FENCE = { x0: 6, y0: -4, x1: 710, y1: 422 } as const

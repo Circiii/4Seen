@@ -1,5 +1,6 @@
 // Beach, Please! 2026: amplasarea (portată din replica bp3d/src/layout.js + extrasul din site/geo.json).
 // Metri locali, origine lat 43.9643 / lon 28.6431, x = est, z = sud. Fața scenelor în grade de busolă.
+// Scenele, roata, VIP-ul, spitalul, toaletele și atracțiile corectate după harta oficială georeferențiată și drona.
 export const GEO_VENUE = [[312.9,-107.3],[356.6,-89.5],[347.6,-68.1],[304,-85.6],[283.5,-36.6],[326.4,-20.2],[314.7,9.2],[271.5,-6.1],[171.8,226.5],[165.2,240.7],[214.3,259.1],[201.1,290.3],[138.3,265.6],[145.8,247.4],[126.5,238.5],[137.7,210.6],[70.5,187],[112.1,85.8],[83,75.3],[78.7,87.5],[65.7,82.9],[29,171.6],[-15.5,155.9],[-59.5,268.1],[-114.7,247.9],[-70.8,136.4],[-90,129.5],[-136.5,239.7],[-158.1,232.6],[-111.3,121.9],[-131.7,114.6],[-176.5,225.5],[-215.8,209.8],[-171.5,100.3],[-251.5,71.4],[-263.1,98.9],[-281.3,91.8],[-317.9,176.3],[-355.2,161.7],[-281.2,-2.4],[-171.9,-247.5],[-158.7,-277.9],[-153.7,-290.6],[34.6,-224.8],[23.3,-193.7],[256.7,-112],[274.7,-155.5],[302.1,-144.8],[323.8,-136.2]];
 export const GEO_CAMPING = [[-61.1,-497.2],[-83.4,-438.8],[425.6,-263],[448,-318.7]];
 export const GEO_VENUE_PARKING = [[-656.7,-668],[-532.6,-1011.6],[-321.7,-936.5],[-445.8,-592.9]];
@@ -22,55 +23,52 @@ export const EDGES = [["eNW", "a1"], ["a1", "r1"], ["r1", "r2"], ["r2", "aA"], [
   ["s2", "eSE"], ["eSE", "e1"], ["e1", "e2"], ["e2", "e3"], ["n2", "r3"], ["a1", "n1"], ["r1", "w1"], ["w1", "r2"], ["r4", "h1"], ["h1", "e2"], ["c1", "r4"]];
 
 export const STAGES = [
-  { id: "bp", name: "Beach, Please! Stage", kind: "main", x: -184, z: 112, facing: 22, w: 46, h: 26, d: 24, seed: 0,
+  { id: "bp", name: "Beach, Please! Stage", kind: "main", x: -172, z: 77, facing: 20, w: 46, h: 26, d: 24, seed: 0,
     pal: ["#3dff57", "#e23cff", "#8ff6ff"], title: "BEACH, PLEASE!" },
-  { id: "essence", name: "Essence Stage", kind: "second", x: 296, z: -84, facing: 231, w: 34, h: 17, d: 16, seed: 1,
+  { id: "essence", name: "Essence Stage", kind: "second", x: 288, z: -57, facing: 235, w: 34, h: 17, d: 16, seed: 1,
     pal: ["#2ad8ff", "#ffffff", "#5b6bff"], logo: "ESSENCE", logoSub: "STAGE" },
-  { id: "arena", name: "Nibiru Arena", kind: "second", x: 2, z: 200, facing: 20, w: 38, h: 18, d: 17, seed: 2,
+  { id: "arena", name: "Nibiru Arena", kind: "second", x: 0, z: 163, facing: 20, w: 38, h: 18, d: 17, seed: 2,
     pal: ["#ff3dbb", "#ffb02e", "#ffe7a3"], logo: "NIBIRU", logoSub: "ARENA" },
   { id: "fool", name: "The Fool Stand-up Comedy", kind: "small", x: 150, z: 88, facing: 329, w: 12, h: 6, d: 8, seed: 3,
     pal: ["#ffd23d", "#ff5a3d", "#ffffff"], logo: "THE FOOL" },
 ];
 
 export const SPOTS = [
-  { id: "eclipse", name: "Eclipse Music Spot", x: 127, z: -87 },
+  { id: "eclipse", name: "Eclipse Music Spot", x: 99, z: -58 },
   { id: "mitroi", name: "Domeniile Mitroi", x: 32, z: -172 },
   { id: "bus", name: "The Bus", x: -56, z: -63 },
 ];
 
 export const EXPERIENCES = [
-  { id: "hype", x: 140, z: 182, kind: "hype" },
+  { id: "hype", x: 120, z: 158, kind: "hype" },
   { id: "park", x: -6, z: -206, kind: "park" },
-  { id: "dinner", x: -120, z: -137, kind: "dinner" },
-  { id: "wheel", x: -34, z: -218, kind: "wheel" },
+  { id: "dinner", x: -134, z: -155, kind: "dinner" },
+  { id: "wheel", x: -89, z: -131, kind: "wheel" },
   { id: "theatre", x: 148, z: 20, kind: "theatre" },
-  { id: "lidl", x: 16, z: 19, kind: "tower" },
-  { id: "roller", x: -163, z: -90, kind: "rink" },
+  { id: "lidl", x: -3, z: -5, kind: "tower" },
+  { id: "roller", x: -160, z: -123, kind: "rink" },
   { id: "basket", x: 26, z: -102, kind: "court" },
   { id: "padel", x: 56, z: -94, kind: "court" },
 ];
 
 export const FACILITIES = {
   entrances: [
-    { id: "nw", x: -142, z: -276, facing: 315 },
+    { id: "nw", x: -160, z: -274, facing: 315 },
     { id: "se", x: 206, z: 270, facing: 150 },
   ],
-  vip: { poly: [[-246, -86], [-214, -92], [-200, 62], [-232, 66]] },
-  hospital: { x: -194, z: -122 },
+  vip: { poly: [[-210, -105], [-182, -95], [-209, 11], [-237, 1]] },
+  hospital: { x: -192, z: -143 },
   lidl: { x: 306, z: -16 },
   domes: [[60, 11], [94, 21]],
   bars: [[-36, -200], [6, -188], [40, -186], [240, -104], [262, -40], [30, -30], [18, 70], [40, 118], [92, 112], [86, 160], [254, 60], [-214, -20], [-214, 10], [-120, 60], [-60, 120], [200, 230]],
-  toilets: [[-167, -200, 300], [210, -119, 330], [-245, -30, 10], [83, 143, 20], [-40, 153, 20], [240, 150, 300]],
-  food: [
-    { x: 110, z: -150, facing: 200, n: 9 }, { x: 196, z: -126, facing: 200, n: 8 },
-    { x: 90, z: -64, facing: 20, n: 7 }, { x: 150, z: -40, facing: 20, n: 6 },
-    { x: 214, z: 8, facing: 290, n: 6 }, { x: 222, z: 64, facing: 290, n: 5 },
-  ],
-  zip: [[[16, 19], [-28, -72]], [[236, -113], [277, 21]]],
+  toilets: [[-167, -200, 300], [210, -119, 330], [-231, -68, 10], [79, 109, 20]],
+  // rândurile generice de food-truck au plecat: standurile cu nume de pe legendă sunt în bpmore
+  food: [],
+  zip: [[[-3, -5], [-32, -112]], [[236, -113], [277, 21]]],
 };
 
 export const AREAS = {
   camping2: [[-70, -425], [420, -262], [395, -190], [30, -300]],
-  busStop: { x: -262, z: -338 },
-  heliport: { x: -330, z: -380 },
+  busStop: { x: -288, z: -367 },
+  heliport: { x: -439, z: -433 },
 };

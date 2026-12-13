@@ -14,6 +14,7 @@ import { makeGround } from "./ground"
 import { MOON } from "./look"
 import { BP_ORIGIN, CAMPING_POLYS, VENUE_POLY, WRECK_POLY } from "./incinta"
 import { makeBP } from "./bp"
+import { makeMore } from "./bpmore"
 import { makeRoutes } from "./routes"
 import { hotSpots, stageInfos, type Obstacle, type Shared } from "./site"
 import { makeBuildings, makeSea, makeTrees, makeWreck } from "./world"
@@ -31,7 +32,8 @@ export interface Engine {
 function bake(root: THREE.Object3D) {
   root.updateMatrixWorld(true)
   const inv = root.matrixWorld.clone().invert()
-  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>()
+  // grupăm pe material și pe setul de atribute: mergeGeometries cere aceleași atribute peste tot
+  const groups = new Map<string, { mat: THREE.Material; list: THREE.BufferGeometry[] }>()
   const drop: THREE.Mesh[] = []
   const animated = new Set<THREE.Object3D>()
   root.traverse((o) => {
@@ -42,27 +44,24 @@ function bake(root: THREE.Object3D) {
     if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || animated.has(m)) return
     const mat = m.material as THREE.Material
     if (Array.isArray(mat) || (mat as THREE.ShaderMaterial).isShaderMaterial || mat.transparent) return
-    const g = m.geometry.index ? m.geometry.clone() : m.geometry.clone()
-    for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") g.deleteAttribute(k)
+    const g = m.geometry.clone()
+    const keep = ["position", "normal", "uv", ...((mat as THREE.MeshBasicMaterial).vertexColors ? ["color"] : [])]
+    for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k)
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld))
-    if (!groups.has(mat)) groups.set(mat, [])
-    groups.get(mat)!.push(g.index ? g : g)
+    const key = `${mat.uuid}|${Object.keys(g.attributes).sort().join(",")}|${g.index ? 1 : 0}`
+    if (!groups.has(key)) groups.set(key, { mat, list: [] })
+    groups.get(key)!.list.push(g)
     drop.push(m)
   })
   for (const m of drop) m.parent?.remove(m)
-  for (const [mat, list] of groups) {
-    const indexed = list.filter((g) => g.index)
-    const plain = list.filter((g) => !g.index)
-    for (const set of [indexed, plain]) {
-      if (!set.length) continue
-      const merged = mergeGeometries(set, false)
-      set.forEach((g) => g.dispose())
-      if (!merged) continue
-      const mesh = new THREE.Mesh(merged, mat)
-      mesh.matrixAutoUpdate = false
-      mesh.frustumCulled = false
-      root.add(mesh)
-    }
+  for (const { mat, list } of groups.values()) {
+    const merged = mergeGeometries(list, false)
+    list.forEach((g) => g.dispose())
+    if (!merged) continue
+    const mesh = new THREE.Mesh(merged, mat)
+    mesh.matrixAutoUpdate = false
+    mesh.frustumCulled = false
+    root.add(mesh)
   }
 }
 
@@ -120,30 +119,34 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
   const trees = makeTrees(avoid)
   // festivalul real, la coordonatele lui: scenele, magazinele, barurile, roata, campingul, parcarea
   const bp = makeBP(shared)
-  for (const grp of [bp.ground, bp.top]) {
+  // ce mai e pe harta oficială: standurile cu nume, partenerii, facilitățile, arcada, atracțiile, gardul
+  const more = makeMore(shared)
+  for (const grp of [bp.ground, bp.top, more.ground, more.top]) {
     grp.position.set(bx, 0, bz)
     grp.scale.set(KX, 1, KZ)
     grp.updateMatrix()
   }
-  bp.ground.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.Material | undefined
-    if (m && !Array.isArray(m)) {
-      m.depthTest = false
-      m.depthWrite = false
-    }
-  })
-  groundScene.add(bp.ground)
+  for (const grp of [bp.ground, more.ground])
+    grp.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined
+      if (m && !Array.isArray(m)) {
+        m.depthTest = false
+        m.depthWrite = false
+      }
+    })
+  groundScene.add(bp.ground, more.ground)
   premultiplyAdditive(groundScene)
   bake(bp.top)
+  bake(more.top)
   // structurile festivalului țin mulțimea departe (în unitățile grafului)
-  const obstacles: Obstacle[] = bp.footprints.map(([x, z, r]) => {
+  const obstacles: Obstacle[] = [...bp.footprints, ...more.footprints].map(([x, z, r]) => {
     const [gx, gy] = l2g(bx + x * KX, bz + z * KZ)
     return { x: gx, y: gy, r: r / UNIT_M }
   })
   const crowd = makeCrowd(graph, shared, obstacles, stageInfos(graph), hotSpots(graph))
   const routes = makeRoutes(shared)
   const wreck = makeWreck(WRECK_POLY.map(([x, z]): Pt => [bx + x * KX, bz + z * KZ]))
-  scene.add(city.mesh, trees, wreck, bp.top, crowd.mesh, routes.group)
+  scene.add(city.mesh, trees, wreck, bp.top, more.top, crowd.mesh, routes.group)
   premultiplyAdditive(scene)
   groundScene.updateMatrixWorld(true)
 
@@ -208,7 +211,9 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
       const bar = Math.floor((t * 126) / 60 / 4)
       shared.uDrop.value = bar % 24 >= 16 ? 1 : 0
       bp.update(t, shared.uBeat.value, bar, shared.uDrop.value)
+      more.update(t, shared.uBeat.value, bar, shared.uDrop.value)
       routes.update(t, dt)
+      crowd.tick(dt)
       crowd.mesh.visible = crowdOn
       project(opts)
       r.resetState()
@@ -232,6 +237,9 @@ export function createEngine(map: MlMap, graph: Graph): Engine {
     },
     setRoutes(lines, active, team, others) {
       routes.set(lines, active, team, others)
+      // mulțimea se dă la o parte pe ruta echipei
+      const go = lines.find((l) => l.kind === "go")
+      crowd.route(go ? go.pts.map((p) => g2l(p[0], p[1])) : null)
     },
     dispose() {
       const seen = new Set<object>()

@@ -37,7 +37,7 @@ export const SIMS: [IncType, string][] = [
   ["CONFLICT", "barw"],
   ["CONFLICT", "main"],
   ["TURBULENȚĂ", "foh"],
-  ["CONTRA-FLUX", "entr"],
+  ["CONTRA-FLUX", "main"],
 ]
 
 /** butonul rotund de sticlă din bara de sus */

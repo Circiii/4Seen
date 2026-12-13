@@ -80,14 +80,14 @@ Demo-ul e un simulator cu șase camere: clipuri redate în buclă ca fluxuri liv
 
 ```powershell
 cd Hackstage_SanFrancisco
-.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\intrare.mp4:entr:off --area cam6=150
+.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\bp_lung_zi_2024.mp4:main:off --area cam6=120
 ```
 
 În Git Bash, aceleași șase camere pornesc cu `./demo.sh`.
 
-- CAM1 și CAM2: camerele oficiale Beach, Please! (fața scenei `foh`, mulțimea de la Main Stage `main`). Densitate și număr de oameni, fără alarme.
+- CAM1, CAM2 și CAM6: camerele oficiale Beach, Please! (fața scenei `foh`, mulțimea de la Main Stage `main`). Densitate și număr de oameni, fără alarme.
 - CAM3 mosh pit (`foh`), CAM4 Camping (`camp`), CAM5 Bar Vest (`barw`): clipuri publice cu cameră fixă. Turbulența, căderea și conflictul pornesc singure din detecție, la fiecare buclă.
-- CAM6 intrare (`entr`).
+- CAM6: mulțimea de la Main Stage (`main`), Beach, Please! 2024, un cadru fix de 4 minute cu oamenii aproape.
 - Clipurile nu sunt în repo. Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 - Centrul de comandă: http://localhost:8765
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.

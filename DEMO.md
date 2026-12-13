@@ -4,7 +4,7 @@
 
 1. Porniți simulatorul cu cele șase camere din clipuri:
    ```
-   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\intrare.mp4:entr:off --area cam6=150
+   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\bp_lung_zi_2024.mp4:main:off --area cam6=120
    ```
    - `--area` e suprafața văzută de fiecare cameră, în m². Din ea se calculează densitatea.
    - În Git Bash: `./demo.sh`.
@@ -48,7 +48,7 @@ Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe
   - Turbulență, CAM3 (Fața scenei Main): un mosh pit de la un concert (Wikimedia, CC BY-SA 4.0).
   - Cădere, CAM4 (Camping): GMDCSA24 (MIT).
   - Conflict, CAM5 (Bar Vest): AIRTLab (scene jucate de actori).
-- CAM6: intrarea.
+- CAM6: mulțimea de la Main Stage, Beach, Please! 2024, un singur cadru fix de 4 minute. Oamenii sunt mari în cadru: se văd scheletele urmărite și fețele pixelate, fără alarme.
 - După „Resetează demo”, căderea și conflictul apar singure în cel mult ~75 s, turbulența în ~1–2 minute.
 - Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 

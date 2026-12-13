@@ -9,4 +9,4 @@ exec ./restart.sh --crowd \
   --cam cam3=$V/alerta_turbulenta.mp4:foh:off --area cam3=60 \
   --cam cam4=$V/alerta_cadere.mp4:camp:off --area cam4=20 \
   --cam cam5=$V/alerta_bataie.mp4:barw:off --area cam5=20 \
-  --cam cam6=$V/intrare.mp4:entr:off --area cam6=150 "$@"
+  --cam cam6=$V/bp_lung_zi_2024.mp4:main:off --area cam6=120 "$@"

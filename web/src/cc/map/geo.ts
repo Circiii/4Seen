@@ -1,19 +1,23 @@
-// Geometria hărții: unitățile locale ale grafului (≈ metri, x spre dreapta, y în jos, marea la y negativ)
-// așezate pe coasta reală de la Costinești.
+// Geometria hărții: unitățile locale ale grafului (≈ metri, x spre dreapta, y în jos)
+// așezate peste amplasarea reală Beach, Please! de la Costinești.
 import type { Graph, Pt } from "@/lib/types"
 import { MAP_PADDING } from "@/cc/layout"
 
 export type Padding = { top: number; bottom: number; left: number; right: number }
 
 /**
- * Unde stă schema pe pământ. lat/lon = punctul local (0, 0), colțul gardului dinspre mare și nord-est.
- * Incinta reală NIBIRU, unde are loc Beach, Please! (OSM way 1366545872, amenity=events_venue, ~20,5 ha),
- * între Costinești și Tuzla, la ~250–400 m de apă. Parcelele de aici merg pe 24° / 114°, iar marea e spre 114°
- * (est-sud-est), deci bearing = 114°: marea rămâne sus pe ecran, iar campingul Beach Please (OSM way 1300278469)
- * cade la stânga gardului, ca în schemă. metersPerUnit = 0,72: gardul (704 × 426 u) devine ~507 × 307 m,
- * lipit de latura dinspre mare a incintei. Zonele și scenele din interior rămân schematice („Amplasare orientativă”).
+ * Unde stă schema pe pământ. lat/lon = punctul local (0, 0) al grafului.
+ * Incinta reală NIBIRU, unde are loc Beach, Please! (între Costinești și Tuzla). Așezarea vine dintr-o potrivire
+ * prin cele mai mici pătrate (robustă) a schemei peste amplasarea oficială 2026: scenele (poziție și fața spre public)
+ * contează cel mai mult, apoi intrările, apoi barurile, mâncarea, toaletele și spitalul de campanie.
+ * MAIN STAGE cade pe scena Beach, Please! din sud-vest, cu fața spre nord-nord-est, iar SCENA 2 pe Nibiru Arena,
+ * în sud; zonele „foh” și „main” ajung în fața scenei mari. Pe schemă, privind de pe scena mare spre public,
+ * Scena 2 e în stânga; pe teren Nibiru Arena e în dreapta, așa că `mirror` întoarce axa x a grafului:
+ * −y merge spre `bearing`, +x spre bearing − 90°, +y spre bearing + 180°. `metersPerUnit` pune scenele la distanța
+ * lor reală. Porțile, campingul și marginile gardului schemei nu au corespondent exact pe teren: zonele rămân
+ * schematice („Amplasare orientativă”).
  */
-export const VENUE = { lat: 43.96552, lon: 28.64699, bearing: 114, metersPerUnit: 0.72 } as const
+export const VENUE = { lat: 43.965302, lon: 28.638597, bearing: 231.7, metersPerUnit: 0.692, mirror: true } as const
 
 /** gardul schemei (unități locale) */
 export const FENCE = { x0: 6, y0: -4, x1: 710, y1: 422 } as const
@@ -26,12 +30,15 @@ const M_LAT = 111132.92 - 559.82 * Math.cos(2 * PHI)
 const M_LON = 111412.84 * Math.cos(PHI) - 93.5 * Math.cos(3 * PHI)
 const COS_B = Math.cos(VENUE.bearing * RAD)
 const SIN_B = Math.sin(VENUE.bearing * RAD)
+/** schema e în oglindă față de teren: x al grafului se întoarce înainte de rotație */
+const MX = VENUE.mirror ? -1 : 1
 
 /** din unități locale în [lon, lat] */
 export function toLngLat(x: number, y: number): [number, number] {
   const s = VENUE.metersPerUnit
-  const east = s * (x * COS_B - y * SIN_B)
-  const north = s * (-x * SIN_B - y * COS_B)
+  const xm = MX * x
+  const east = s * (xm * COS_B - y * SIN_B)
+  const north = s * (-xm * SIN_B - y * COS_B)
   return [VENUE.lon + east / M_LON, VENUE.lat + north / M_LAT]
 }
 

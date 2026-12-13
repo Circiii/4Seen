@@ -1,6 +1,6 @@
 // Stilul de bază: uscat și mare desenate de noi (merg fără internet), peste ele imaginea satelitară
 // întunecată și desaturată pentru camera de comandă de noapte. Etichetele sunt ale noastre (HTML), nu din dale.
-// Volumele (scenele, corturile, mulțimea) se luminează din `light`; în vederea înclinată, `sky` stinge orizontul.
+// În vederea înclinată (lumea 3D a festivalului), `sky` stinge orizontul în fundalul de noapte.
 import type { StyleSpecification } from "maplibre-gl"
 import { SEA_RING } from "./geo"
 import { palette, rgba } from "./palette"
@@ -16,7 +16,6 @@ export const SLOT = {
   crowd: "slot-crowd",
   site: "slot-site",
   cams: "slot-cams",
-  twin: "slot-twin",
   routes: "slot-routes",
 } as const
 
@@ -28,8 +27,6 @@ export function baseStyle(): StyleSpecification {
   const slot = (id: string) => ({ id, type: "background" as const, layout: { visibility: "none" as const } })
   cached = {
     version: 8,
-    // lumina volumelor vine din spatele operatorului, puțin din stânga: fețele spre public se citesc, laturile se umbresc
-    light: { anchor: "viewport", position: [1.4, 205, 38], color: "#ffffff", intensity: 0.42 },
     // spre orizont (vederea înclinată) satelitul se stinge în fundalul de noapte, fără o linie de cer
     sky: {
       "sky-color": rgba(p.bg),
@@ -74,7 +71,6 @@ export function baseStyle(): StyleSpecification {
       slot(SLOT.crowd),
       slot(SLOT.site),
       slot(SLOT.cams),
-      slot(SLOT.twin),
       slot(SLOT.routes),
     ],
   }

@@ -1,5 +1,5 @@
 // Harta centrului de comandă: satelitul real de la Nibiru (Costinești), întunecat pentru noapte, cu zonele, mulțimea,
-// camerele, echipele, rutele și incidentele deasupra. Implicit în relief (scenele, corturile și mulțimea ca volume),
+// camerele, echipele, rutele și incidentele deasupra. Implicit în 3D (festivalul real, orașul și mulțimea, din Layer3D),
 // cu vederea de sus păstrată. Umple tot ecranul; camera se centrează în zona liberă dintre coloane (MAP_PADDING),
 // iar controalele ei stau în CenterDock.
 import "maplibre-gl/dist/maplibre-gl.css"
@@ -13,13 +13,16 @@ import { MAP_PADDING, useTier } from "@/cc/layout"
 import { useStore } from "@/lib/store"
 import { MAX_BOUNDS, toLngLat, VENUE, venueCamera } from "./geo"
 import { ConeLayer, CrowdLayer, RouteLayers, SiteLayers, ZoneLayers } from "./layers"
-import { CamPoles, CrowdColumns, TwinLayers, ZoneWalls } from "./layers3d"
+import { Layer3D } from "./Layer3D"
 import { CamMarkers, IncidentMarkers, SiteLabels, TeamMarkers } from "./markers"
 import { MapPopup } from "./MapPopup"
 import { useMapUi } from "./mapStore"
 import { newestOpenId } from "./model"
 import { EvacLayer, ExitMarkers, RouteTags } from "./safety"
 import { baseStyle } from "./style"
+
+/** cât se poate roti harta în 3D față de orientarea schemei (grade) */
+const SWING = 55
 
 export function MapCanvas() {
   const ref = useRef<MapRef>(null)
@@ -56,6 +59,11 @@ export function MapCanvas() {
     const map = ref.current?.getMap()
     if (!map) return
     gestures(map, useMapUi.getState().view3d)
+    // în 3D harta se poate roti, dar nu atât cât să pierzi orientarea schemei
+    map.on("rotate", () => {
+      const d = ((map.getBearing() - VENUE.bearing + 540) % 360) - 180
+      if (Math.abs(d) > SWING) map.setBearing(VENUE.bearing + Math.sign(d) * SWING)
+    })
     fit(false)
     useMapUi.getState().setBearing(map.getBearing())
     useMapUi.getState().setCtl({
@@ -165,12 +173,9 @@ export function MapCanvas() {
             <CrowdLayer />
             <SiteLayers />
             <ConeLayer />
-            <TwinLayers />
-            <CrowdColumns />
-            <ZoneWalls />
-            <CamPoles />
             <EvacLayer />
             <RouteLayers />
+            <Layer3D />
             <SiteLabels />
             <ExitMarkers />
             <RouteTags />

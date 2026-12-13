@@ -60,9 +60,10 @@ export function MapPopup() {
 
 /**
  * Unde stă fereastra față de țintă: în dreapta ei, sau în stânga dacă ar intra sub coloana dreaptă;
- * pe verticală rămâne în zona liberă dintre titlu și cardul de jos.
+ * pe verticală rămâne în zona liberă dintre titlu și cardul de jos. Cu `away` (incidentul spre care merge
+ * echipa), fereastra trece de partea cealaltă, ca să nu acopere ruta.
  */
-function usePlace(lon: number, lat: number, h: number) {
+function usePlace(lon: number, lat: number, h: number, away?: [number, number]) {
   const { current: map } = useMap()
   const [tick, setTick] = useState(0)
   useEffect(() => {
@@ -80,15 +81,21 @@ function usePlace(lon: number, lat: number, h: number) {
   const p = m.project([lon, lat])
   const el = m.getContainer()
   const maxL = el.clientWidth - MAP_PADDING.right - W
-  const side = p.x + GAP_X + W > el.clientWidth - MAP_PADDING.right ? ("left" as const) : ("right" as const)
+  const fitsRight = p.x + GAP_X + W <= el.clientWidth - MAP_PADDING.right
+  const fitsLeft = p.x - GAP_X - W >= MAP_PADDING.left
+  const q = away ? m.project(away) : null
+  const side = q && q.x > p.x && fitsLeft ? ("left" as const) : fitsRight ? ("right" as const) : ("left" as const)
   // ținta poate fi sub o coloană: fereastra rămâne totuși în zona liberă
   const left = Math.max(MAP_PADDING.left, Math.min(side === "right" ? p.x + GAP_X : p.x - GAP_X - W, maxL))
-  const top = Math.max(MAP_PADDING.top - 16, Math.min(p.y - h / 2, el.clientHeight - MAP_PADDING.bottom - 52 - h))
+  // dacă tot ajunge de partea incidentului (nu încape în cealaltă), o mutăm deasupra sau sub ruta care pleacă
+  const same = q && (side === "left" ? q.x < p.x : q.x > p.x)
+  const want = same && q ? (q.y < p.y ? p.y + 24 : p.y - h - 24) : p.y - h / 2
+  const top = Math.max(MAP_PADDING.top - 16, Math.min(want, el.clientHeight - MAP_PADDING.bottom - 52 - h))
   return { side, dx: Math.round(left - p.x), dy: Math.round(top - p.y) }
 }
 
 
-function Shell({ lon, lat, children }: { lon: number; lat: number; children: ReactNode }) {
+function Shell({ lon, lat, away, children }: { lon: number; lat: number; away?: [number, number]; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [h, setH] = useState(236)
   useLayoutEffect(() => {
@@ -98,7 +105,7 @@ function Shell({ lon, lat, children }: { lon: number; lat: number; children: Rea
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const { side, dx, dy } = usePlace(lon, lat, h)
+  const { side, dx, dy } = usePlace(lon, lat, h, away)
   return (
     <Marker longitude={lon} latitude={lat} anchor="top-left" offset={[dx, dy]} style={{ zIndex: Z.card }}>
       <motion.div
@@ -202,7 +209,7 @@ function TeamPopup({ id }: { id: string }) {
     : TEAM_STATUS[t.status]
 
   return (
-    <Shell lon={lon} lat={lat}>
+    <Shell lon={lon} lat={lat} away={inc && t.status !== "la fața locului" ? toLngLat(inc.x, inc.y) : undefined}>
       <Head
         title={inc ? "Drum spre incident" : role}
         sub={sub}

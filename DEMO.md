@@ -11,6 +11,7 @@
    - Interfața e deja construită în `static/app/`. Nu aveți nevoie de Node.
    - Clipurile din `videos/real/` nu sunt în repo. Copiați folderul pe laptop înainte.
    - `--crowd` numără oamenii din fiecare cadru. La prima pornire descarcă modelul (~640 MB), deci rulați o dată cu internet.
+   - Porniți-l cu câteva minute înainte și închideți pe laptop ce consumă mult (alte servere, simulatoare, alte taburi cu 4seen). Totul rulează pe același procesor grafic: cu cât e mai liber, cu atât camerele analizează mai multe cadre pe secundă.
 2. Pe laptop deschideți http://localhost:8765, pe tot ecranul (F11).
    - Verificați: harta din satelit pe tot ecranul, pe terenul real al festivalului (Nibiru), cu marea sus; cele șase camere cu unghiul de vedere și 8 echipe pe hartă; în stânga, „6 Camere”.
    - Imaginea camerelor nu stă pe hartă: o vedeți la hover pe cameră, cu „Camere” din bara de sus (toate pe tot ecranul), în „De urmărit” din stânga sau în alerta din dreapta.
@@ -83,9 +84,10 @@ Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe
 - În dreapta apare grupul „Prognoză”, cu recomandarea: un medic liber, mutat spre zona cu vârful, cu ETA de pe poziția actuală. Medicul de la incident e încă ocupat, deci echipa propusă poate fi alta decât în repetiții.
   - Apăsați „Aprobă”. Apare mesajul că echipa se mută. „Sistemul propune, omul decide.”
 
-### 2:10–2:40 · Fața scenei și mulțimea (CAM1–CAM3)
+### 2:10–2:40 · Fața scenei și mulțimea (CAM1–CAM3, CAM6)
 - Turbulența vine singură de pe CAM3, un mosh pit în fața scenei. Dacă nu a venit încă: „Incident de test” → „Turbulență” (Fața scenei Main).
 - Conflictul din Bar Vest (CAM5) vine tot singur; e marcat „de confirmat” de om.
+- Deschideți CAM6, mulțimea Beach, Please! de aproape: scheletele urmărite, fețele pixelate, numărul de oameni și densitatea. Închideți-o după câteva secunde: camera deschisă mare se desenează cu 30 de cadre/s și încetinește analiza celorlalte camere.
 - CAM1–CAM3 sunt clipuri reale: urmărire pe schelet, fețe pixelate, indice de turbulență (densitate × varianța vitezei, Helbing 2007; același semnal a apărut cu ~10 minute înainte de dezastrul de la Hajj 2006). Pe mulțimea care dansează nu apare nicio alarmă.
 - Dacă serverul rulează cu `--caption`: cardul alertei are o linie în ghilimele, „descriere din cadru”. Dacă nu rulează, nu o menționați.
 

@@ -1552,6 +1552,12 @@ async def api_reset(request: Request):
                   "y": NODES[n][1], "leg_i": 0, "leg_t": 0.0})
     if MODE == "demo":
         SCENARIO["t_min"], SCENARIO["speed"] = 375.0, 1.0
+        # pauzele dintre alerte ale camerelor demo pornesc de la zero: prima alertă după reset vine imediat
+        demo_cams = {cid for cid, c in CAMERAS.items() if c.kind == "demo"}
+        for key in [k for k in LAST_ALERT if k[0] in demo_cams]:
+            del LAST_ALERT[key]
+        for cid in demo_cams:
+            CAMERAS[cid].turb_alert_t = 0.0
         audit("Reset demo", "info", actor="operator", cat="sistem")
     else:
         audit(f"Reset live: {len(gone)} incidente scoase din listă (rămân în jurnal)", "warn", actor="operator",

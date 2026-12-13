@@ -135,7 +135,7 @@ Mai multe telefoane într-o sală:
 - iPhone: Safari nu deschide WebSocket securizat către certificatul local, chiar dacă pagina a fost acceptată. După două încercări eșuate, pagina trimite cadrele prin cereri HTTPS obișnuite (`POST /api/phone/{id}/frame`), care merg; în colț apare „HTTPS”. Pe Android rămâne WebSocket.
 - Ecranul rămâne aprins (Wake Lock), iar dacă telefonul a oprit camera (ecran stins, alt app), ea repornește când reveniți în pagină.
 - Toate locurile ocupate: un telefon nou ia locul celui care tace de cel mai mult timp (peste 1 minut), cu intrare în jurnal.
-- Toate camerele împart un singur GPU. Pe laptopul nostru (Apple M, YOLO11m-pose), 4 telefoane deodată merg la ~2–3 cadre analizate pe secundă fiecare: destul pentru densitate și mulțime; căderea se vede mai sigur cu mai puține camere.
+- Toate camerele împart un singur GPU și un singur model (`infer.py`): cadrele camerelor care așteaptă intră împreună într-un lot, în fp16, iar fiecare cameră își păstrează urmărirea ei (ByteTrack). Pe laptopul nostru (Apple M5 Pro, YOLO11m-pose, 640 px), 4 clipuri și 2 telefoane deodată: ~9 cadre analizate pe secundă fiecare (55 în total), față de ~4 (25 în total) când fiecare cameră trecea pe rând prin GPU. `FOURSEEN_BATCH=0` revine la varianta veche.
 
 Calibrare (opțional, `POST /api/cams` la adăugare sau `PATCH /api/cams/{id}` oricând):
 

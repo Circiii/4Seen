@@ -532,9 +532,14 @@ class Camera(threading.Thread):
         if self.kind != "demo":  # webcam / link: aflăm repede dacă sursa se deschide
             threading.Thread(target=self._source, daemon=True).start()
         from ultralytics import YOLO
+        import infer
         with _MODEL_LOCK:
-            model = YOLO(self.model_path)
             dev = pick_device()
+            # un singur model pentru toate camerele, cu inferență în loturi (infer.py); FOURSEEN_BATCH=0: ca înainte
+            shared = infer.get(self.model_path, dev)
+            model = None if shared is not None else YOLO(self.model_path)
+        if shared is not None:
+            shared.forget(self.cam_id)
         serial = dev != 0
         if self.kind == "demo":  # clipul pornește când modelul e gata
             threading.Thread(target=self._source, daemon=True).start()
@@ -558,7 +563,9 @@ class Camera(threading.Thread):
                 self.warm_until = now + WARMUP_S
             first = False
             try:
-                if serial:
+                if shared is not None:
+                    res = shared.track(self.cam_id, frame, imgsz=self.imgsz)
+                elif serial:
                     with _MODEL_LOCK:
                         res = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=0.25, iou=0.5,
                                           imgsz=self.imgsz, verbose=False, classes=[0], device=dev)[0]

@@ -97,7 +97,9 @@ cd Hackstage_SanFrancisco
 Ce nu e în repo:
 
 - Clipurile din `videos/real/` (filmări de pe YouTube, doar pentru demo; sursele în `videos/real/SURSE.md`). Orice video sau webcam (`0`) merge ca sursă.
-- Ponderile modelului de bătăi: `models/rwf2000_r3d18.pth`, de pe Hugging Face, `Abdullahtahir11/rwf2000-violence-detection-3dresnet`. Se descarcă separat. Fără ele, conflictul folosește doar scheletul.
+- Ponderile modelului de bătăi: `models/violence_x3d_m.pt` (X3D-M, 12 MB, MIT, Hugging Face `visionlab-ai/school-violence-detection-models`). Se descarcă cu `.venv/bin/python scripts/get_violence_model.py`. Fără ele, conflictul folosește doar scheletul.
+- Modelele de numărare a mulțimii (CLIP-EBC, opțional ZIP-T): `.venv/bin/python scripts/get_crowd_models.py`.
+- Clasificatorul de cădere: `models/fall_lgbm.txt`. Se reface cu `scripts/get_eval_data.sh`, apoi `.venv/bin/python eval/detect_eval.py cache --sets urfd,gmd,crowd` și `.venv/bin/python scripts/train_fall.py`. Fără el, căderea folosește regulile geometrice. Cifre înainte/după: `eval/RESULTS_DETECTIE.md`.
 
 ## Mod Live: camera voastră
 

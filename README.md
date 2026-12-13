@@ -80,14 +80,13 @@ Demo-ul e un simulator cu șase camere: clipuri redate în buclă ca fluxuri liv
 
 ```powershell
 cd Hackstage_SanFrancisco
-.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\bp_lung_zi_2024.mp4:main:off --area cam6=120
+.\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_albert_foh_2024.mp4:foh:off --area cam1=400 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\bp_albert_fata_2024.mp4:main:off --area cam3=40 --cam cam4=videos\real\bp_ursaru_scena_2026.mp4:s2:off --area cam4=300 --cam cam5=videos\real\bp_ursaru_multime_2026.mp4:s2:off --area cam5=80 --cam cam6=videos\real\bp_lung_zi_2024.mp4:main:off --area cam6=120
 ```
 
 În Git Bash, aceleași șase camere pornesc cu `./demo.sh`.
 
-- CAM1, CAM2 și CAM6: camerele oficiale Beach, Please! (fața scenei `foh`, mulțimea de la Main Stage `main`). Densitate și număr de oameni, fără alarme.
-- CAM3 mosh pit (`foh`), CAM4 Camping (`camp`), CAM5 Bar Vest (`barw`): clipuri publice cu cameră fixă. Turbulența, căderea și conflictul pornesc singure din detecție, la fiecare buclă.
-- CAM6: mulțimea de la Main Stage (`main`), Beach, Please! 2024, un cadru fix de peste 2 minute cu oamenii aproape.
+- Toate cele șase camere sunt filmări Beach, Please!: fața scenei (`foh`), mulțimea de la Main Stage (`main`, inclusiv primele rânduri și un cadru fix de peste 2 minute) și Scena 2 (`s2`). Densitate, număr de oameni și schelete, fără alarme false.
+- Alertele vin din „Incident de test” sau live, de la camera unui telefon (căderea, „Semnal ajutor”).
 - Clipurile nu sunt în repo. Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 - Centrul de comandă: http://localhost:8765
 - Telefonul medicului (în aceeași rețea Wi-Fi): butonul „Telefon” din bara de sus arată codul QR pentru `http://<IP-laptop>:8765/echipa/M1`.
@@ -220,7 +219,7 @@ npm run build
 | Barlow Condensed (font) | OFL |
 
 Clipuri video:
-- Simulatorul din demo: transmisiunile oficiale Beach, Please! de pe YouTube (doar pentru demo); GMDCSA24 (Alam et al., 2024, MIT) pentru cădere; *One Step Closer – Live in Philadelphia*, Wikimedia Commons, CC BY-SA 4.0, pentru mosh pit; AIRTLab Violence Detection Dataset (Bianculli et al., *Data in Brief* 33, 2020) pentru conflict. Detalii în `videos/real/SURSE.md`.
+- Simulatorul din demo: doar transmisiunile oficiale Beach, Please! de pe YouTube (doar pentru demo). Detalii în `videos/real/SURSE.md`.
 - Clipurile din evaluare vin de pe Pexels (Pexels License) și Mixkit (Mixkit Stock Video Free License), plus câteva din Wikimedia Commons și din seturi de cercetare. Autorul, sursa și licența fiecărui clip sunt în `eval/SOURCES.md`.
 - *Johannesburg Pride 2013*, Wikimedia Commons, CC BY-SA 4.0;
 - *Crowd chanting… Girls Frontline Music Carnival*, Wikimedia Commons, CC BY-SA 4.0;

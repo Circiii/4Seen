@@ -24,7 +24,7 @@ Serverul de pe Mac e oprit: demo-ul rulează de acum doar la tine.
 - [Git for Windows](https://git-scm.com/download/win) (include Git Bash)
 - [Python 3.12](https://www.python.org/downloads/release/python-3120/) (bifează „Add python.exe to PATH”)
 - ~10 GB liberi
-- Arhiva `4seen-clipuri.zip` (cele 6 clipuri, ~224 MB), primită separat
+- Arhiva `4seen-clipuri.zip` (cele 6 clipuri Beach, Please!, ~430 MB), primită separat
 
 Toate comenzile de mai jos se dau în **Git Bash**.
 
@@ -69,11 +69,11 @@ Modelul de schelete (`yolo11m-pose.pt`) se descarcă singur la prima pornire.
 Dezarhivează `4seen-clipuri.zip` în `videos/real/`, ca să ai:
 
 ```
-videos/real/bp_scena_zi_2024.mp4
+videos/real/bp_albert_foh_2024.mp4
 videos/real/bp_multime_zi_2023.mp4
-videos/real/alerta_turbulenta.mp4
-videos/real/alerta_cadere.mp4
-videos/real/alerta_bataie.mp4
+videos/real/bp_albert_fata_2024.mp4
+videos/real/bp_ursaru_scena_2026.mp4
+videos/real/bp_ursaru_multime_2026.mp4
 videos/real/bp_lung_zi_2024.mp4
 videos/real/SURSE.md
 ```
@@ -88,8 +88,8 @@ Prima pornire durează 1–2 minute (încarcă modelele). Apoi deschide **http:/
 
 Verificări rapide:
 - toate cele 6 camere apar „Live”;
-- CAM1, CAM2 și CAM6 arată mulțimea de la Beach, Please! cu numărul de oameni;
-- în primul minut vin singure alertele de Turbulență (CAM3), Conflict (CAM5) și Cădere (CAM4).
+- toate camerele arată filmări Beach, Please!, cu numărul de oameni și densitatea;
+- nu apare nicio alertă singură (corect: pe aceste filmări nu se întâmplă nimic). Alertele le dai din „Incident de test”.
 
 Viteza camerelor se vede din terminal:
 

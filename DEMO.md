@@ -4,7 +4,7 @@
 
 1. Porniți simulatorul cu cele șase camere din clipuri:
    ```
-   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\bp_lung_zi_2024.mp4:main:off --area cam6=120
+   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_albert_foh_2024.mp4:foh:off --area cam1=400 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\bp_albert_fata_2024.mp4:main:off --area cam3=40 --cam cam4=videos\real\bp_ursaru_scena_2026.mp4:s2:off --area cam4=300 --cam cam5=videos\real\bp_ursaru_multime_2026.mp4:s2:off --area cam5=80 --cam cam6=videos\real\bp_lung_zi_2024.mp4:main:off --area cam6=120
    ```
    - `--area` e suprafața văzută de fiecare cameră, în m². Din ea se calculează densitatea.
    - În Git Bash: `./demo.sh`.
@@ -43,26 +43,25 @@ Alternative fără telefon, din „Adaugă cameră”:
 - „Laptop”: camera laptopului. Pe Mac trebuie permisă în Setări sistem → Confidențialitate → Cameră.
 - „Link”: un stream rtsp sau YouTube. Conectarea durează până la 45 s.
 
-Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe ele în timp real, exact ca pe o cameră:
-- CAM1 și CAM2: camerele oficiale Beach, Please! (2024 și 2023), de pe YouTube, doar pentru demo. Pe ele se văd densitatea și numărul de oameni; nu apare nicio alarmă.
-- CAM3, CAM4, CAM5: clipuri publice cu cameră fixă, în care se întâmplă ceva. Alertele pornesc singure din detecție:
-  - Turbulență, CAM3 (Fața scenei Main): un mosh pit de la un concert (Wikimedia, CC BY-SA 4.0).
-  - Cădere, CAM4 (Camping): GMDCSA24 (MIT).
-  - Conflict, CAM5 (Bar Vest): AIRTLab (scene jucate de actori).
-- CAM6: mulțimea de la Main Stage, Beach, Please! 2024, un singur cadru fix de peste 2 minute. Oamenii sunt mari în cadru: se văd scheletele urmărite și fețele pixelate, fără alarme.
-- După „Resetează demo”, căderea și conflictul apar singure în cel mult ~75 s, turbulența în ~1–2 minute.
-- Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
+Toate cele șase camere sunt filmări Beach, Please! (seturi oficiale de pe YouTube, doar pentru demo), redate în buclă ca fluxuri live. Analiza rulează pe ele în timp real, exact ca pe o cameră:
+- CAM1 (Fața scenei Main): scena peste mulțime, la apus (AlbertNBN 2024).
+- CAM2 (Mulțime Main Stage): mulțimea uriașă de noapte (2023), cu numărul mare de oameni.
+- CAM3 (Mulțime Main Stage): primele rânduri, la gard (AlbertNBN 2024). Oamenii sunt mari: aici se văd cele mai multe schelete urmărite.
+- CAM4 și CAM5 (Scena 2): scena și mulțimea densă, ziua (Ursaru 2026).
+- CAM6 (Mulțime Main Stage): un singur cadru fix de peste 2 minute (2024).
+- Pe filmările Beach, Please! nu apare nicio alarmă falsă: se văd densitatea, numărul de oameni, scheletele și fețele pixelate.
+- Alertele vin din „Incident de test” (căderea, conflictul, turbulența) sau live, de la camera unui telefon („Semnal ajutor”, căderea).
+- Sursele sunt în `videos/real/SURSE.md`.
 
 ## Script (3:00)
 
 ### 0:00–0:20 · Problema
 „La Beach, Please! 2026 au fost 359 de cazuri medicale într-o singură zi. Festivalul are zeci de camere, dar nimeni nu poate urmări toate ecranele. La Astroworld au trecut 65 de minute de la primul apel la 911 până la oprirea concertului. Problema nu e detecția, ci cât durează până ajunge omul potrivit.”
 
-### 0:20–1:20 · Alerta: căderea (CAM4, Camping)
-- Alerta de cădere vine singură: pe CAM4 cineva cade și nu se mai ridică, iar după 3 s la sol pornește alerta. Harta zboară la Camping, punctul incidentului pulsează și camera CAM4 se face roșie. „Nimeni n-a apăsat nimic: camera a văzut căderea.”
-  - Dacă nu a venit încă, apăsați „Incident de test” → „Cădere” (Camping), cu aceeași cameră.
+### 0:20–1:20 · Alerta: căderea (Scena 2)
+- Apăsați „Incident de test” → „Cădere” (Scena 2). „Camera vede pe cineva căzut care nu se ridică 3 secunde.” Harta zboară la Scena 2, punctul incidentului pulsează și camera zonei se face roșie.
 - În „Alerte live”, în dreapta, se deschide alerta (cardul roșcat):
-  - tipul „Cădere”, zona „Scena 2” și camera CAM4;
+  - tipul „Cădere”, zona „Scena 2” și camera zonei;
   - imaginea camerei, cu fețe pixelate; click pe ea o deschide pe tot ecranul;
   - „Sugestie”: medicul cel mai apropiat, ales automat, cu ETA și timpul câștigat ocolind mulțimea;
   - sub sugestie, dacă altă echipă e mai aproape în linie dreaptă: „M3 e mai aproape, dar prin mulțime ar ajunge în …”. Pe hartă, rutele au etichetele „cel mai rapid” și „scurt, prin mulțime”;
@@ -84,20 +83,20 @@ Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe
 - În dreapta apare grupul „Prognoză”, cu recomandarea: un medic liber, mutat spre zona cu vârful, cu ETA de pe poziția actuală. Medicul de la incident e încă ocupat, deci echipa propusă poate fi alta decât în repetiții.
   - Apăsați „Aprobă”. Apare mesajul că echipa se mută. „Sistemul propune, omul decide.”
 
-### 2:10–2:40 · Fața scenei și mulțimea (CAM1–CAM3, CAM6)
-- Turbulența vine singură de pe CAM3, un mosh pit în fața scenei. Dacă nu a venit încă: „Incident de test” → „Turbulență” (Fața scenei Main).
-- Conflictul din Bar Vest (CAM5) vine tot singur; e marcat „de confirmat” de om.
-- Deschideți CAM6, mulțimea Beach, Please! de aproape: scheletele urmărite, fețele pixelate, numărul de oameni și densitatea. Închideți-o după câteva secunde: camera deschisă mare se desenează cu 30 de cadre/s și încetinește analiza celorlalte camere.
-- CAM1–CAM3 sunt clipuri reale: urmărire pe schelet, fețe pixelate, indice de turbulență (densitate × varianța vitezei, Helbing 2007; același semnal a apărut cu ~10 minute înainte de dezastrul de la Hajj 2006). Pe mulțimea care dansează nu apare nicio alarmă.
+### 2:10–2:40 · Mulțimea de la Beach, Please! (CAM1–CAM6)
+- Apăsați „Camere” din bara de sus: toate cele șase camere Beach, Please!, cu numărul de oameni și densitatea fiecăreia.
+- Deschideți CAM3, primele rânduri la gard: scheletele urmărite, fețele pixelate, numărul de oameni și densitatea. Închideți-o după câteva secunde: camera deschisă mare se desenează cu 30 de cadre/s și încetinește analiza celorlalte camere.
+- „Pe mulțimea care dansează nu apare nicio alarmă falsă.” Turbulența se măsoară continuu (densitate × varianța vitezei, Helbing 2007; același semnal a apărut cu ~10 minute înainte de dezastrul de la Hajj 2006). Pentru alertă: „Incident de test” → „Turbulență” (Fața scenei Main).
 - Dacă serverul rulează cu `--caption`: cardul alertei are o linie în ghilimele, „descriere din cadru”. Dacă nu rulează, nu o menționați.
 
 ### Varianta Live (în locul secțiunii 2:10–2:40, doar dacă ați testat-o în sală)
 - Apăsați „Live”. Camerele demo dispar. „Asta e camera unui telefon din sală, acum.” Click pe cameră: se deschide pe tot ecranul; oamenii din cadru și densitatea se schimbă când se mișcă lumea.
-- Un coleg se întinde pe jos în fața camerei și stă nemișcat peste 3 secunde. Alerta de cădere pornește singură și se trimite cea mai apropiată echipă.
+- Un coleg, la 1–4 m de telefon și cu fața la el, își încrucișează antebrațele în X deasupra capului 2–3 secunde: semnalul de ajutor de la concerte. Alerta „Semnal ajutor” pornește singură și se trimite securitatea.
+- Sau se întinde pe jos în fața camerei și stă nemișcat peste 3 secunde. Alerta de cădere pornește singură și se trimite cea mai apropiată echipă.
 - Dacă alerta nu vine în 10 secunde, nu așteptați. Apăsați „Demo”, apoi „Incident de test” → „Cădere” și mergeți mai departe (în Live meniul de test nu există).
 
 ### 2:40–3:00 · Încheiere
-„Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: urmărirea și numărarea pe imagine, dispeceratul, rutarea, telefonul. Alertele din demo vin singure din detecție, pe clipuri publice cu cameră fixă; pe camerele Beach, Please! nu apare nicio alarmă falsă. Detectorul de cădere e testat separat, pe 19 clipuri. Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
+„Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: urmărirea și numărarea pe imagine, dispeceratul, rutarea, telefonul. Pe camerele Beach, Please! nu apare nicio alarmă falsă. Detectoarele de cădere, bătaie și turbulență sunt testate separat, pe clipuri publice cu cameră fixă (căderea pe 19 clipuri). Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
 
 ## Plan B
 
@@ -108,7 +107,7 @@ Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe
 
 ## Cifre verificate pe clipuri (eval/RESULTS.md)
 
-- Cădere: 11 din 19 clipuri de test detectate. Clipul din demo e detectat la fiecare buclă.
+- Cădere: 11 din 19 clipuri de test detectate.
 - Alarme false pe mulțimi de concert: 0 pe clipurile din demo; ~0,6/min pe toate clipurile de mulțime (7 alarme în 11,1 min), la rularea de bază.
 - Bătăi: modelul video e slab pe filmări regizate (2 din 20). O spunem deschis; conflictul rămâne „de confirmat” de om.
 - Ponderile modelului de bătăi (`models/rwf2000_r3d18.pth`) nu sunt în repo. Fără ele, conflictul folosește doar scheletul.

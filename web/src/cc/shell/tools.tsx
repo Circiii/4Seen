@@ -33,9 +33,8 @@ import { useUI } from "../ui"
 /** incidentele de test, pe camera zonei */
 export const SIMS: [IncType, string][] = [
   ["CĂDERE", "main"],
-  ["CĂDERE", "camp"],
-  ["CONFLICT", "barw"],
-  ["CONFLICT", "main"],
+  ["CĂDERE", "s2"],
+  ["CONFLICT", "s2"],
   ["TURBULENȚĂ", "foh"],
   ["CONTRA-FLUX", "main"],
   ["AJUTOR", "main"],

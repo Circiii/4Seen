@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Demo: simulator cu șase camere din clipuri. Beach, Please! pe scenă și mulțime, iar incidentele vin singure
-# din clipuri publice cu cameră fixă (cădere, bătaie, mosh pit). Surse și licențe: videos/real/SURSE.md.
+# Demo: simulator cu șase camere, doar filmări Beach, Please! (scenă și mulțime, zi și apus).
+# Alertele vin din „Incident de test” sau live, de la camera unui telefon. Surse: videos/real/SURSE.md.
 cd "$(dirname "$0")"
 V=videos/real
 exec ./restart.sh --crowd \
-  --cam cam1=$V/bp_scena_zi_2024.mp4:foh:off --area cam1=250 \
+  --cam cam1=$V/bp_albert_foh_2024.mp4:foh:off --area cam1=400 \
   --cam cam2=$V/bp_multime_zi_2023.mp4:main:off --area cam2=400 \
-  --cam cam3=$V/alerta_turbulenta.mp4:foh:off --area cam3=60 \
-  --cam cam4=$V/alerta_cadere.mp4:camp:off --area cam4=20 \
-  --cam cam5=$V/alerta_bataie.mp4:barw:off --area cam5=20 \
+  --cam cam3=$V/bp_albert_fata_2024.mp4:main:off --area cam3=40 \
+  --cam cam4=$V/bp_ursaru_scena_2026.mp4:s2:off --area cam4=300 \
+  --cam cam5=$V/bp_ursaru_multime_2026.mp4:s2:off --area cam5=80 \
   --cam cam6=$V/bp_lung_zi_2024.mp4:main:off --area cam6=120 "$@"

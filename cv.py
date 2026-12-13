@@ -269,6 +269,7 @@ class Camera(threading.Thread):
         self.ring_secs = 14
         self.fps = 0.0
         self.persons = 0
+        self.persons_hist = collections.deque(maxlen=200)  # (t, persoane) pe cadrele analizate, pentru vârful pe 4 s
         self.crowd_count = 0  # numărătoarea CLIP-EBC (crowd.py, doar cu --crowd)
         self.crowd_map = None
         self.last_frame = None
@@ -412,6 +413,7 @@ class Camera(threading.Thread):
         self.tracks.clear()
         self.fall_starts.clear()
         self.flow_hist.clear()
+        self.persons_hist.clear()
         self.prev_gray = None
         self.prev_gray_t = 0.0
         self.turb_hot = 0.0
@@ -625,6 +627,7 @@ class Camera(threading.Thread):
         """Logica pe detecțiile unui cadru (separată de model, ca s-o putem rula și pe detecții salvate)."""
         self.frame_wh = (W, H)
         self.persons = len(xyxy)
+        self.persons_hist.append((now, self.persons))
         self.last_xyxy = [tuple(map(float, b)) for b in xyxy]
         self.density = self.persons / max(self.view_area_m2, 1)
         fm = self.fall_model if self.fall_mode != "rules" else None
@@ -943,15 +946,18 @@ class Camera(threading.Thread):
             return
         idx = np.linspace(0, len(clip) - 1, 16).astype(int)  # sub 16 cadre: unele se repetă
         frames = [clip[i] for i in idx]
+        # câte persoane au fost în cadru la vârf, în aceleași ~4 s pe care le vede modelul
+        peak = max([n for t, n in self.persons_hist if now - t <= violence.SPAN_S] or [self.persons])
         self.vp_busy, self.vp_last = True, now
 
         def work():
             try:
                 p = violence.fight_prob(frames)
                 self.vp = 0.5 * self.vp + 0.5 * p
-                # o secundă contează doar cu puțini oameni în cadru: în mosh pit modelul vede „bătaie”,
-                # dar acolo sunt mereu peste 6 persoane, deci seria se rupe
-                few = self.persons <= 6
+                # o secundă contează doar cu puțini oameni în cadru: în mosh pit modelul vede „bătaie”, dar acolo
+                # vârful pe 4 s e mereu ≥ 8 persoane (bătăile din clipurile demo: ≤ 6). Numărul de pe un singur cadru
+                # nu ajungea: în mosh coboară uneori la 4–6 și dădea CONFLICT fals înainte să apară turbulența.
+                few = max(peak, self.persons) <= 6
                 self.vp_hits = self.vp_hits + 1 if (p > violence.THRESHOLD and few) else 0
                 # doi oameni apropiați (centrele la < 1,5 înălțimi de corp)
                 bx, close = getattr(self, "last_xyxy", []), None

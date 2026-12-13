@@ -2,16 +2,17 @@
 
 ## Înainte să intrați (5 minute)
 
-1. Porniți serverul cu cele patru camere din clipuri reale de festival:
+1. Porniți simulatorul cu cele șase camere din clipuri:
    ```
-   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\scena.mp4:foh:off --cam cam2=videos\real\multime.mp4:main:off --cam cam3=videos\real\intrare.mp4:entr:off --cam cam4=videos\real\cadere.mp4:s2:off
+   .\.venv\Scripts\python app.py --crowd --cam cam1=videos\real\bp_scena_zi_2024.mp4:foh:off --area cam1=250 --cam cam2=videos\real\bp_multime_zi_2023.mp4:main:off --area cam2=400 --cam cam3=videos\real\alerta_turbulenta.mp4:foh:off --area cam3=60 --cam cam4=videos\real\alerta_cadere.mp4:camp:off --area cam4=20 --cam cam5=videos\real\alerta_bataie.mp4:barw:off --area cam5=20 --cam cam6=videos\real\intrare.mp4:entr:off --area cam6=150
    ```
+   - `--area` e suprafața văzută de fiecare cameră, în m². Din ea se calculează densitatea.
    - În Git Bash: `./demo.sh`.
    - Interfața e deja construită în `static/app/`. Nu aveți nevoie de Node.
    - Clipurile din `videos/real/` nu sunt în repo. Copiați folderul pe laptop înainte.
    - `--crowd` numără oamenii din fiecare cadru. La prima pornire descarcă modelul (~640 MB), deci rulați o dată cu internet.
 2. Pe laptop deschideți http://localhost:8765, pe tot ecranul (F11).
-   - Verificați: harta din satelit pe tot ecranul, pe terenul real al festivalului (Nibiru), cu marea sus; cele patru camere cu unghiul de vedere și 8 echipe pe hartă; în stânga, „4 Camere” și „Live 4”.
+   - Verificați: harta din satelit pe tot ecranul, pe terenul real al festivalului (Nibiru), cu marea sus; cele șase camere cu unghiul de vedere și 8 echipe pe hartă; în stânga, „6 Camere”.
    - Imaginea camerelor nu stă pe hartă: o vedeți la hover pe cameră, cu „Camere” din bara de sus (toate pe tot ecranul), în „De urmărit” din stânga sau în alerta din dreapta.
 3. Pe laptop apăsați butonul cu căști din dreapta sus („Telefonul echipei M1”) și scanați codul QR cu telefonul „medicului”. Sau deschideți `http://<IP>:8765/echipa/M1`.
    - Apăsați „Activează sunetul și vibrația”. Fără asta telefonul nu sună.
@@ -41,15 +42,24 @@ Alternative fără telefon, din „Adaugă cameră”:
 - „Laptop”: camera laptopului. Pe Mac trebuie permisă în Setări sistem → Confidențialitate → Cameră.
 - „Link”: un stream rtsp sau YouTube. Conectarea durează până la 45 s.
 
-Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 2024), luate de pe YouTube doar pentru demo și redate în buclă ca fluxuri live. Sursele sunt în `videos/real/SURSE.md`.
+Camerele sunt clipuri redate în buclă ca fluxuri live, iar analiza rulează pe ele în timp real, exact ca pe o cameră:
+- CAM1 și CAM2: camerele oficiale Beach, Please! (2024 și 2023), de pe YouTube, doar pentru demo. Pe ele se văd densitatea și numărul de oameni; nu apare nicio alarmă.
+- CAM3, CAM4, CAM5: clipuri publice cu cameră fixă, în care se întâmplă ceva. Alertele pornesc singure din detecție:
+  - Turbulență, CAM3 (Fața scenei Main): un mosh pit de la un concert (Wikimedia, CC BY-SA 4.0).
+  - Cădere, CAM4 (Camping): GMDCSA24 (MIT).
+  - Conflict, CAM5 (Bar Vest): AIRTLab (scene jucate de actori).
+- CAM6: intrarea.
+- După „Resetează demo”, căderea și conflictul apar singure în cel mult ~75 s, turbulența în ~1–2 minute.
+- Sursele, citările și licențele sunt în `videos/real/SURSE.md`.
 
 ## Script (3:00)
 
 ### 0:00–0:20 · Problema
 „La Beach, Please! 2026 au fost 359 de cazuri medicale într-o singură zi. Festivalul are zeci de camere, dar nimeni nu poate urmări toate ecranele. La Astroworld au trecut 65 de minute de la primul apel la 911 până la oprirea concertului. Problema nu e detecția, ci cât durează până ajunge omul potrivit.”
 
-### 0:20–1:20 · Alerta: căderea (CAM4, Scena 2)
-- Apăsați „Incident de test” → primul „Cădere” (Scena 2). CAM4 e o filmare reală: o fată a leșinat în primul rând și personalul o scoate peste gard. Harta zboară la Scena 2, punctul incidentului pulsează și camera CAM4 se face roșie.
+### 0:20–1:20 · Alerta: căderea (CAM4, Camping)
+- Alerta de cădere vine singură: pe CAM4 cineva cade și nu se mai ridică, iar după 3 s la sol pornește alerta. Harta zboară la Camping, punctul incidentului pulsează și camera CAM4 se face roșie. „Nimeni n-a apăsat nimic: camera a văzut căderea.”
+  - Dacă nu a venit încă, apăsați „Incident de test” → „Cădere” (Camping), cu aceeași cameră.
 - În „Alerte live”, în dreapta, se deschide alerta (cardul roșcat):
   - tipul „Cădere”, zona „Scena 2” și camera CAM4;
   - imaginea camerei, cu fețe pixelate; click pe ea o deschide pe tot ecranul;
@@ -74,7 +84,8 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
   - Apăsați „Aprobă”. Apare mesajul că echipa se mută. „Sistemul propune, omul decide.”
 
 ### 2:10–2:40 · Fața scenei și mulțimea (CAM1–CAM3)
-- „Incident de test” → „Turbulență” (Fața scenei Main): alerta vine cu imaginile CAM1, filmate în mulțimea de la Beach, Please!.
+- Turbulența vine singură de pe CAM3, un mosh pit în fața scenei. Dacă nu a venit încă: „Incident de test” → „Turbulență” (Fața scenei Main).
+- Conflictul din Bar Vest (CAM5) vine tot singur; e marcat „de confirmat” de om.
 - CAM1–CAM3 sunt clipuri reale: urmărire pe schelet, fețe pixelate, indice de turbulență (densitate × varianța vitezei, Helbing 2007; același semnal a apărut cu ~10 minute înainte de dezastrul de la Hajj 2006). Pe mulțimea care dansează nu apare nicio alarmă.
 - Dacă serverul rulează cu `--caption`: cardul alertei are o linie în ghilimele, „descriere din cadru”. Dacă nu rulează, nu o menționați.
 
@@ -84,7 +95,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - Dacă alerta nu vine în 10 secunde, nu așteptați. Apăsați „Demo”, apoi „Incident de test” → „Cădere” și mergeți mai departe (în Live meniul de test nu există).
 
 ### 2:40–3:00 · Încheiere
-„Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: urmărirea și numărarea pe imagine, dispeceratul, rutarea, telefonul. Alerta de cădere din demo o declanșăm noi pe o filmare reală; detectorul de cădere e testat separat, pe 19 clipuri. Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
+„Rulează pe camerele existente, pe un singur GPU, fără recunoaștere facială. Ce e real: urmărirea și numărarea pe imagine, dispeceratul, rutarea, telefonul. Alertele din demo vin singure din detecție, pe clipuri publice cu cameră fixă; pe camerele Beach, Please! nu apare nicio alarmă falsă. Detectorul de cădere e testat separat, pe 19 clipuri. Ce e simulat: harta și datele modelului de risc. Cu datele ISU și cashless ale BP îl reantrenăm în câteva secunde. Pilot: Beach, Please! 2027.”
 
 ## Plan B
 
@@ -109,7 +120,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - „GDPR?” Procesare locală, fețe pixelate, nimic stocat în afara clipului de alertă (cu DPIA la implementare). Fără identificare, deci nu e practică interzisă de AI Act (art. 5).
 - „În mulțime densă?” Căderea e greu de văzut din cauza ocluziei; acolo contează turbulența și densitatea. Cu `--crowd`, CLIP-EBC estimează câți oameni sunt în cadru acolo unde YOLO nu mai vede indivizi; numărul apare în fișa fiecărei camere.
 - „De unde datele pentru ML?” Acum: sintetice, calibrate pe cifre publice și pe literatura medicală de festival; nota modelului e în „Jurnal”. La BP: fișele SAJ/ISU pe oră și zonă, cashless și camerele. Codul de antrenare e același.
-- „Cât costă?” Laptopul nostru duce 4 camere la ~15–18 FPS; un server cu 4 GPU-uri ar duce ~50 (estimare). Se folosesc camerele existente.
+- „Cât costă?” Laptopul nostru (Mac M5 Pro) duce 6 camere la ~8–10 cadre/s fiecare, cu inferență în loturi; un server cu 4 GPU-uri ar duce ~50 (estimare). Se folosesc camerele existente.
 - „Ce aduce față de un dispecerat clasic?” Acolo alerta pleacă de la un om care sună. Aici camera vede, iar sistemul alege echipa și ruta care ocolește mulțimea (Weidmann + Dijkstra), cu prognoză și pre-poziționare.
 - „Și dacă trebuie evacuat?” Butonul „Evacuare” de sub titlu: fiecare zonă primește ieșirea (sau două), textul pentru LED și instrucțiunea pentru stewarzi; săgețile verzi arată fluxul pe hartă. La scenariul serii ies ~36 min, iar pentru 8 min (Green Guide) ar trebui ~200 m de ieșiri. Lățimile sunt presupuse, deci cifra e orientativă. Cu un incident deschis, zona din jurul lui iese pe altă parte.
 - „E software oficial Beach, Please!?” Nu. Harta e pusă pe terenul real al festivalului, dar amplasarea din interior și datele sunt simulate.

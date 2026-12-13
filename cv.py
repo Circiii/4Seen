@@ -302,6 +302,7 @@ class Camera(threading.Thread):
         self.active = {}  # tip -> ultimul moment activ (pt banner)
         self.raw = collections.deque(maxlen=150)  # (t, cadru 320 px) pentru clasificatorul video
         self._raw_t = 0.0
+        self._flow_raw_t = 0.0  # ultimul cadru brut pe care s-a măsurat fluxul
         self.vp = 0.0  # P(bătaie) din modelul video X3D (RWF-2000)
         self.vp_hits = 0
         self.vp_busy = False
@@ -625,7 +626,7 @@ class Camera(threading.Thread):
     # ---------- logica de detecție ----------
     def _process(self, frame, res, now):
         H, W = frame.shape[:2]
-        self._analyze(W, H, *unpack(res), now, self._flow_cells(frame, now))
+        self._analyze(W, H, *unpack(res), now, self._flow_raw())
 
     def _analyze(self, W, H, xyxy, ids, kps, confs, now, flow):
         """Logica pe detecțiile unui cadru (separată de model, ca s-o putem rula și pe detecții salvate)."""
@@ -990,6 +991,21 @@ class Camera(threading.Thread):
             finally:
                 self.vp_busy = False
         threading.Thread(target=work, daemon=True).start()
+
+    def _flow_raw(self):
+        """Fluxul între ultimele două cadre brute (luate la primire, la ~1/RAW_FPS s unul de altul), nu între două
+        cadre analizate: cu inferența în lot pe mai multe camere, pauzele dintre cadrele analizate variază (0,1–0,5 s)
+        și fie exagerau mișcarea, fie (peste FLOW_MAX_DT) lăsau turbulența înghețată. Așa măsura are mereu același
+        interval, apropiat de cel pe care au fost reglate pragurile (10 cadre/s)."""
+        r = list(self.raw)[-2:]
+        if len(r) < 2 or r[1][0] == self._flow_raw_t:
+            return None  # niciun cadru brut nou de la ultima măsurare
+        (t0, a), (t1, b) = r
+        self._flow_raw_t = t1
+        if t1 - t0 > FLOW_MAX_DT:  # semnal întrerupt sau telefon foarte lent
+            return None
+        self.prev_gray = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
+        return self._flow_cells(b)
 
     def _flow_cells(self, frame, now=None):
         """Fluxul optic față de cadrul anterior, mediat pe o grilă 9×16: (9, 16, 2), „cut” sau None."""

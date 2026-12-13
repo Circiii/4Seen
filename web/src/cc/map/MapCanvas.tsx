@@ -9,7 +9,7 @@ import "./map.css"
 import { useCallback, useEffect, useMemo, useRef } from "react"
 import { Map, type ErrorEvent, type MapLayerMouseEvent, type MapRef, type MapSourceDataEvent } from "react-map-gl/maplibre"
 import type { Map as MlMap } from "maplibre-gl"
-import { MAP_PADDING } from "@/cc/layout"
+import { MAP_PADDING, useTier } from "@/cc/layout"
 import { useStore } from "@/lib/store"
 import { MAX_BOUNDS, toLngLat, VENUE, venueCamera } from "./geo"
 import { ConeLayer, CrowdLayer, RouteLayers, SiteLayers, ZoneLayers } from "./layers"
@@ -80,6 +80,20 @@ export function MapCanvas() {
     gestures(map, view3d)
     fit(true)
   }, [view3d, fit])
+
+  // altă treaptă a paginii (coloane mai înguste, sau harta singură sus): zona liberă s-a mutat, reîncadrăm o dată
+  const tier = useTier()
+  const firstTier = useRef(true)
+  useEffect(() => {
+    if (firstTier.current) {
+      firstTier.current = false
+      return
+    }
+    const map = ref.current?.getMap()
+    if (!map) return
+    map.resize() // containerul tocmai și-a schimbat mărimea; camera trebuie să o știe înainte de încadrare
+    fit(true)
+  }, [tier, fit])
 
   // imaginile satelitare: dacă nu vine nicio dală, spunem în legendă că harta e fără fundal real
   const onSourceData = useCallback((e: MapSourceDataEvent) => {

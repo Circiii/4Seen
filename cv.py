@@ -75,6 +75,92 @@ def put_text(img, text, org, scale=0.55, color=(255, 255, 255), thick=1, bg=None
     cv2.putText(img, t, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
 
 
+KP_MIN = 0.25  # încrederea minimă a unui keypoint folosit în trăsături
+
+
+def pose_feats(box, kp, conf, W, H):
+    """Trăsăturile unei detecții pentru clasificatorul „persoană la sol” (fără poziția absolută în cadru,
+    ca să meargă și pe alte camere). NaN = lipsește (LightGBM le tratează nativ)."""
+    x1, y1, x2, y2 = (float(v) for v in box)
+    w, h = max(x2 - x1, 1.0), max(y2 - y1, 1.0)
+    s = max(w, h)
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    vis = kp[:, 2] > KP_MIN
+    nan = float("nan")
+
+    def mid(idx):
+        p = [kp[j, :2] for j in idx if vis[j]]
+        return np.mean(p, axis=0) if p else None
+
+    sh, hp, kn, an, hd = mid((5, 6)), mid((11, 12)), mid((13, 14)), mid((15, 16)), mid(range(5))
+    ang = tl = tr = nan
+    if sh is not None and hp is not None:
+        d = sh - hp
+        ang = math.degrees(math.atan2(abs(d[0]), abs(d[1]) + 1e-6))
+        tl = math.hypot(*d) / s
+        if vis[5] and vis[6]:
+            tr = math.hypot(*d) / max(math.hypot(*(kp[5, :2] - kp[6, :2])), 1.0)
+    dy = lambda a, b: (a[1] - b[1]) / s if a is not None and b is not None else nan
+    dx = lambda a, b: abs(a[0] - b[0]) / s if a is not None and b is not None else nan
+    pts = kp[vis, :2]
+    ext = (np.ptp(pts[:, 0]) + 1) / (np.ptp(pts[:, 1]) + 1) if len(pts) >= 3 else nan
+    rel = np.where(vis[:, None], (kp[:, :2] - (cx, cy)) / s, nan).ravel()
+    f = [w / h, math.log(w / h), float(conf), float(x1 <= 2), float(y1 <= 2), float(x2 >= W - 2), float(y2 >= H - 2),
+         ang, tl, tr, dy(hd, hp), dy(hd, an), dy(sh, kn), dx(hd, hp), dx(hd, an), ext, float(vis.sum()),
+         float(kp[:, 2].mean())]
+    return np.concatenate([np.array(f, np.float32), rel.astype(np.float32), kp[:, 2].astype(np.float32)])
+
+
+class FallModel:
+    """Clasificatorul LightGBM „persoană la sol” (models/fall_lgbm.txt, antrenat cu scripts/train_fall.py).
+    Lipsă sau eroare: None, iar camera folosește regulile geometrice."""
+    _inst, _tried = None, False
+    _lock = threading.Lock()
+
+    def __init__(self, path):
+        import json
+        import lightgbm as lgb
+        self.b = lgb.Booster(model_file=path)
+        meta = os.path.splitext(path)[0] + ".json"
+        self.thr = json.load(open(meta)).get("thr", 0.5) if os.path.exists(meta) else 0.5
+
+    @classmethod
+    def get(cls):
+        with cls._lock:
+            if not cls._tried:
+                cls._tried = True
+                p = os.environ.get("FALL_MODEL", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models",
+                                                              "fall_lgbm.txt"))
+                if os.path.exists(p) and os.environ.get("FALL_MODEL") != "off":
+                    try:
+                        cls._inst = cls(p)
+                    except Exception as e:
+                        print(f"cădere: clasificator dezactivat ({type(e).__name__}: {e})")
+        return cls._inst
+
+    def prob(self, X):
+        X = np.asarray(X, np.float32)
+        if not len(X):
+            return np.zeros(0)
+        if X.shape[1] != self.b.num_feature():  # model vechi, alte trăsături: mai bine regulile decât prostii
+            if not getattr(self, "_warned", False):
+                self._warned = True
+                print(f"cădere: modelul are {self.b.num_feature()} trăsături, codul {X.shape[1]}; folosesc regulile")
+            return None
+        return self.b.predict(X)
+
+
+def unpack(res):
+    """Rezultatul YOLO -> (casete xyxy, id-uri de urmă, keypoints (n,17,3), încrederi), în numpy."""
+    boxes = res.boxes
+    n = len(boxes)
+    ids = boxes.id.int().cpu().tolist() if boxes.id is not None else []
+    xyxy = boxes.xyxy.cpu().numpy() if n else np.zeros((0, 4))
+    kps = res.keypoints.data.cpu().numpy() if res.keypoints is not None and n else np.zeros((0, 17, 3))
+    confs = boxes.conf.cpu().numpy() if n and boxes.conf is not None else np.zeros(len(xyxy))
+    return xyxy, ids, kps, confs
+
+
 class FrameSlot:
     """Un singur loc pentru ultimul cadru: cel nou îl înlocuiește pe cel vechi (fără coadă, fără întârziere)."""
 
@@ -123,6 +209,7 @@ class Track:
         self.upright_hist = collections.deque(maxlen=12)
         self.cent = collections.deque(maxlen=60)  # (t, cx, cy)
         self.wrists = collections.deque(maxlen=20)  # (t, [(x,y,c)x4]) încheieturi + glezne
+        self.sh_rel = collections.deque(maxlen=40)  # (t, înălțimea umerilor deasupra marginii de jos / lungimea corpului)
         self.cf_score = 0.0
         self.cf_alert_t = 0.0
         self.last_seen = 0.0
@@ -175,6 +262,13 @@ class Camera(threading.Thread):
         self.turb_hot = 0.0
         self.turb_alert_t = 0.0
         self.turb_sens = 3.0
+        self.turb_ref = 2.0  # nivel absolut „mulțime normală” (presiune normalizată la înălțimea persoanelor)
+        self.turb_cluster = 3  # celule vecine fierbinți minime pentru alertă
+        self.cf_with = 3  # contra-flux auto: câte persoane trebuie să meargă chiar în sensul fluxului
+        # la sol dar cu umerii urcând și coborând (flotări, cineva care se ridică): amânăm alerta cât timp se mișcă,
+        # cel mult still_max secunde; abaterea standard pe 2 s, în lungimi de corp
+        self.still_std = float(os.environ.get("FALL_STILL_STD", 0.03))
+        self.still_max = float(os.environ.get("FALL_STILL_MAX", 10.0))
         self.fight_pairs: dict[tuple, float] = {}
         self.fight_alert_t: dict[tuple, float] = {}
         self.prev_gray = None
@@ -184,7 +278,7 @@ class Camera(threading.Thread):
         self.status = "pornire"
         self.active = {}  # tip -> ultimul moment activ (pt banner)
         self.raw = collections.deque(maxlen=150)  # (t, cadru 320 px) pentru clasificatorul video
-        self.vp = 0.0  # P(bătaie) din modelul video RWF-2000
+        self.vp = 0.0  # P(bătaie) din modelul video X3D (RWF-2000)
         self.vp_hits = 0
         self.vp_busy = False
         self.vp_last = 0.0
@@ -212,6 +306,12 @@ class Camera(threading.Thread):
         self.heading = None
         self.fov = None
         self.patched = set()  # câmpurile setate de operator (reconectarea telefonului nu le suprascrie)
+        # „la sol”: clasificatorul învățat dacă există (models/fall_lgbm.txt), altfel regulile geometrice
+        self.fall_model = FallModel.get()
+        self.fall_mode = "both" if self.fall_model else "rules"  # reguli SAU clasificator; validat la fel de precis
+        self.collect = None  # listă: trăsăturile fiecărui cadru (pentru antrenare, scripts/train_fall.py)
+        self.h_samples = collections.deque(maxlen=400)  # (y jos, înălțime) ale oamenilor în picioare, normate
+        self._h_fit, self._h_fit_n = None, 0
 
     # ---------- utilitare ----------
     def _armed(self, now):
@@ -294,6 +394,8 @@ class Camera(threading.Thread):
         self.flow_deg = None
         if self.kind != "demo":  # telefonul poate fi îndreptat acum spre altă scenă: recalibrăm turbulența
             self.turb_base = None
+            self.h_samples.clear()  # și înălțimea oamenilor în picioare pe fiecare rând al imaginii
+            self._h_fit, self._h_fit_n = None, 0
 
     # ---------- sursa de cadre (fir separat): afișare la fiecare cadru, inferența ia doar cel mai nou ----------
     def _source(self):
@@ -479,19 +581,43 @@ class Camera(threading.Thread):
     # ---------- logica de detecție ----------
     def _process(self, frame, res, now):
         H, W = frame.shape[:2]
+        self._analyze(W, H, *unpack(res), now, self._flow_cells(frame))
+
+    def _analyze(self, W, H, xyxy, ids, kps, confs, now, flow):
+        """Logica pe detecțiile unui cadru (separată de model, ca s-o putem rula și pe detecții salvate)."""
         self.frame_wh = (W, H)
-        boxes = res.boxes
-        ids = boxes.id.int().cpu().tolist() if boxes.id is not None else []
-        xyxy = boxes.xyxy.cpu().numpy() if len(boxes) else np.zeros((0, 4))
-        kps = res.keypoints.data.cpu().numpy() if res.keypoints is not None and len(boxes) else np.zeros((0, 17, 3))
-        confs = boxes.conf.cpu().numpy() if len(boxes) and boxes.conf is not None else np.zeros(len(xyxy))
         self.persons = len(xyxy)
         self.last_xyxy = [tuple(map(float, b)) for b in xyxy]
         self.density = self.persons / max(self.view_area_m2, 1)
+        fm = self.fall_model if self.fall_mode != "rules" else None
+        # urme noi: dacă apar lângă o urmă pierdută adineauri (ByteTrack schimbă des ID-ul exact la cădere),
+        # moștenesc istoricul ei (înălțimea în picioare, de cât timp e la sol, alerta deja trimisă)
+        lost = [t for k, t in self.tracks.items() if k not in ids]
+        for i, tid in enumerate(ids):
+            if tid not in self.tracks:
+                tr = Track(tid)
+                prev = self._inherit(xyxy[i], lost, now)
+                if prev is not None:
+                    lost.remove(prev)
+                    del self.tracks[prev.id]
+                    for k in ("h_ref", "last_upright_t", "fallen_since", "fall_alerted", "lying_hist",
+                              "upright_hist", "conf", "sudden", "sh_rel"):
+                        if hasattr(prev, k):
+                            setattr(tr, k, getattr(prev, k))
+                self.tracks[tid] = tr
+        P = []
+        if (fm is not None or self.collect is not None) and ids:
+            F = np.stack([np.concatenate([pose_feats(xyxy[i], kps[i], confs[i], W, H),
+                                          self._ctx_feats(self.tracks[tid], xyxy[i], H)])
+                          for i, tid in enumerate(ids)])
+            if fm is not None:
+                P = fm.prob(F)
+                P = [] if P is None else P
+            if self.collect is not None:
+                self.collect.append((now, list(ids), F, np.asarray(confs)))
         seen = set()
         for i, tid in enumerate(ids):
-            tr = self.tracks.get(tid) or Track(tid)
-            self.tracks[tid] = tr
+            tr = self.tracks[tid]
             seen.add(tid)
             x1, y1, x2, y2 = xyxy[i]
             kp = kps[i]
@@ -502,6 +628,9 @@ class Camera(threading.Thread):
             cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
             tr.cent.append((now, cx, cy))
             tr.wrists.append((now, [tuple(kp[j]) for j in (9, 10, 15, 16)]))
+            if kp[5][2] > 0.35 or kp[6][2] > 0.35:
+                shy = np.mean([kp[j][1] for j in (5, 6) if kp[j][2] > 0.35])
+                tr.sh_rel.append((now, (y2 - shy) / max(x2 - x1, y2 - y1, 1.0)))
             # unghiul trunchiului față de verticală
             ang = None
             sh = [kp[j] for j in (5, 6) if kp[j][2] > 0.35]
@@ -530,13 +659,21 @@ class Camera(threading.Thread):
                     hy_head = np.mean([p[1] for p in head])
                     if hy - hy_head > 0.45 * max(h, w):
                         lying = False
+            if len(P):
+                # clasificatorul învățat pe căderi reale; regulile rămân doar în modul „both”
+                tr.p_ground = float(P[i])
+                clf = tr.p_ground > fm.thr
+                lying = (lying or clf) if self.fall_mode == "both" else clf
             if os.environ.get("CVDEBUG"):
-                print(f"tid={tid} ang={None if ang is None else round(ang)} asp={aspect:.2f} full={full_body} lying={lying} cut={cut}")
+                print(f"tid={tid} ang={None if ang is None else round(ang)} asp={aspect:.2f} full={full_body} "
+                      f"lying={lying} cut={cut} p={getattr(tr, 'p_ground', None)}")
             tr.lying_hist.append(1 if lying else 0)
             tr.upright_hist.append(1 if upright else 0)
             if upright:
                 tr.h_ref = h if tr.h_ref is None else 0.9 * tr.h_ref + 0.1 * max(h, tr.h_ref * 0.8)
                 tr.last_upright_t = now
+                if full_body and c > 0.5:  # cât de înalt e un om în picioare pe rândul ăsta din imagine
+                    self.h_samples.append((y2 / H, h / H))
             lying_s = sum(tr.lying_hist) >= max(3, int(0.6 * len(tr.lying_hist)))
             upright_s = sum(list(tr.upright_hist)[-8:]) >= 6
             if lying_s:
@@ -546,7 +683,8 @@ class Camera(threading.Thread):
                 down = now - tr.fallen_since
                 tr.state = "CĂDERE" if down >= 0.6 else tr.state
                 tr.label = f"la sol {down:.0f} s"
-                if down >= self.down_secs and not tr.fall_alerted and self._armed(now):
+                if down >= self.down_secs and not tr.fall_alerted and self._armed(now) and \
+                        (down >= self.still_max or self._still(tr, now)):
                     tr.fall_alerted = True
                     kind = "cădere bruscă, nu se ridică" if getattr(tr, "sudden", False) else "persoană la sol, nu se ridică"
                     # scor 0–1: persoană sigură × cât de constant a stat culcată × cât de bine se văd umerii și șoldurile
@@ -567,11 +705,76 @@ class Camera(threading.Thread):
             if tid not in seen and now - self.tracks[tid].last_seen > 3.0:
                 del self.tracks[tid]
         self._fights(now, W, H, seen)
-        self._flow(frame, now, xyxy, W, H)
+        self._flow_update(flow, now, xyxy, W, H)
+
+    def _still(self, tr, now, win=2.0):
+        """Persoana la sol stă (aproape) nemișcată? Flotările / ridicatul mișcă umerii în sus și în jos."""
+        v = [r for t, r in tr.sh_rel if now - t <= win]
+        return len(v) < 6 or float(np.std(v)) < self.still_std
+
+    def _inherit(self, box, lost, now):
+        """Urma pierdută (≤3 s) cea mai apropiată de caseta nouă, dacă e destul de aproape."""
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        best, bd = None, 1e9
+        for t in lost:
+            if t.box is None or now - t.last_seen > 3.0:
+                continue
+            x1, y1, x2, y2 = t.box
+            d = math.hypot((x1 + x2) / 2 - cx, (y1 + y2) / 2 - cy) / max(x2 - x1, y2 - y1, 1.0)
+            if d < 0.75 and d < bd:
+                best, bd = t, d
+        return best
+
+    def _h_expect(self, y2n):
+        """Înălțimea (fracție din cadru) a unui om în picioare cu picioarele la rândul y2n, din oamenii văzuți
+        în picioare pe această cameră (dreaptă h = a + b·y, sau mediana dacă sunt prea puțini / pe același rând)."""
+        n = len(self.h_samples)
+        if n < 8:
+            return None
+        if n != self._h_fit_n and (n < 50 or n % 10 == 0):
+            s = np.array(self.h_samples)
+            fit = (float(np.median(s[:, 1])), 0.0)
+            if n >= 20 and s[:, 0].std() > 0.04:
+                b, a = np.polyfit(s[:, 0], s[:, 1], 1)
+                if b > 0:  # mai jos în imagine = mai aproape = mai înalt
+                    fit = (float(a), float(b))
+            self._h_fit, self._h_fit_n = fit, n
+        if self._h_fit is None:
+            return None
+        a, b = self._h_fit
+        return max(a + b * y2n, 0.02)
+
+    def _ctx_feats(self, tr, box, H):
+        """Înălțimea / lățimea casetei raportate la omul în picioare: al acestei urme și cel tipic pe acest rând."""
+        x1, y1, x2, y2 = (float(v) for v in box)
+        w, h = x2 - x1, y2 - y1
+        nan = float("nan")
+        hr = tr.h_ref if tr is not None and tr.h_ref else None
+        he = self._h_expect(y2 / H)
+        he = he * H if he else None
+        return np.array([h / hr if hr else nan, w / hr if hr else nan, h / he if he else nan, w / he if he else nan],
+                        np.float32)
+
+    def _with_flow(self, tr, now, d):
+        """Câte alte persoane urmărite merg chiar în direcția fluxului (≥ 0,3 înălțimi de corp/s)."""
+        k = 0
+        for o in self.tracks.values():
+            if o is tr or o.h_ref is None or now - o.last_seen > 0.3:
+                continue
+            oo = [c for c in o.cent if now - c[0] <= 1.0]
+            if len(oo) < 5 or oo[-1][0] - oo[0][0] < 0.4:
+                continue
+            dt = oo[-1][0] - oo[0][0]
+            vx, vy = (oo[-1][1] - oo[0][1]) / dt, (oo[-1][2] - oo[0][2]) / dt
+            sp = math.hypot(vx, vy)
+            if sp / o.h_ref > 0.3 and (vx * d[0] + vy * d[1]) / (sp + 1e-6) > 0.6:
+                k += 1
+        return k
 
     def _counterflow(self, tr, now, W, H):
         if self.direction == "auto":
-            d = self.dom_dir
+            # direcția învățată contează doar cât e stabilă (aceeași condiție ca săgeata din interfață)
+            d = self.dom_dir if self.flow_deg is not None and now - self.flow_t < 1.0 else None
         else:
             d = DIRS.get(self.direction)
         if d is None or tr.h_ref is None or len(tr.cent) < 8 or not getattr(tr, "full", False):
@@ -586,7 +789,11 @@ class Camera(threading.Thread):
         vx, vy = (old[-1][1] - old[0][1]) / dt, (old[-1][2] - old[0][2]) / dt
         sp = math.hypot(vx, vy) / tr.h_ref  # înălțimi de corp / s
         cos = (vx * d[0] + vy * d[1]) / (math.hypot(vx, vy) + 1e-6)
-        if sp > 0.5 and cos < -0.6:
+        against = sp > 0.5 and cos < -0.6
+        if against and self.direction == "auto":
+            # în auto, „fluxul” trebuie să fie oameni care chiar merg așa, nu doar flux optic (lumini, brațe, cameră)
+            against = self._with_flow(tr, now, d) >= self.cf_with
+        if against:
             tr.cf_score += 1 / max(self.fps, 5)
         else:
             tr.cf_score = max(0.0, tr.cf_score - 0.5 / max(self.fps, 5))
@@ -670,10 +877,11 @@ class Camera(threading.Thread):
                 t.state, t.label = "ok", ""
 
     def _violence(self, now):
-        """Model video (3D-ResNet-18 RWF-2000) pe ultimele ~3 s, o dată pe secundă, doar dacă sunt ≥2 persoane."""
+        """Model video (X3D-M, RWF-2000) pe ultimele ~4 s, o dată pe secundă, doar dacă sunt ≥2 persoane."""
         if self.vp_busy or now - self.vp_last < 1.0 or self.persons < 2:
             if self.persons < 2:
                 self.vp = 0.9 * self.vp
+                self.vp_hits = 0  # „la rând” înseamnă secunde consecutive cu oameni în cadru
             return
         try:
             import violence
@@ -681,7 +889,7 @@ class Camera(threading.Thread):
                 return
         except Exception:
             return
-        clip = [f for t, f in self.raw if now - t <= 3.0]
+        clip = [f for t, f in self.raw if now - t <= violence.SPAN_S]  # 4 s: modelul a fost antrenat pe ~5 s
         if len(clip) < 16:
             return
         idx = np.linspace(0, len(clip) - 1, 16).astype(int)
@@ -692,52 +900,63 @@ class Camera(threading.Thread):
             try:
                 p = violence.fight_prob(frames)
                 self.vp = 0.5 * self.vp + 0.5 * p
-                self.vp_hits = self.vp_hits + 1 if p > 0.8 else 0
-                # doi oameni foarte apropiați (centrele la < 1,2 înălțimi de corp) și puțini în cadru:
-                # într-un public dens modelul vede „bătaie” și la dans, deci acolo nu alertăm
+                # o secundă contează doar cu puțini oameni în cadru: în mosh pit modelul vede „bătaie”,
+                # dar acolo sunt mereu peste 6 persoane, deci seria se rupe
+                few = self.persons <= 6
+                self.vp_hits = self.vp_hits + 1 if (p > violence.THRESHOLD and few) else 0
+                # doi oameni apropiați (centrele la < 1,5 înălțimi de corp)
                 bx, close = getattr(self, "last_xyxy", []), None
                 for a in range(len(bx)):
                     for b in range(a + 1, len(bx)):
                         (x1, y1, x2, y2), (u1, v1, u2, v2) = bx[a], bx[b]
                         h = ((y2 - y1) + (v2 - v1)) / 2
                         d = math.hypot((x1 + x2 - u1 - u2) / 2, (y1 + y2 - v1 - v2) / 2)
-                        if h > 0 and d < 1.2 * h and (close is None or d / h < close[0]):
+                        if h > 0 and d < 1.5 * h and (close is None or d / h < close[0]):
                             close = (d / h, (x1 + x2 + u1 + u2) / 4, (y1 + y2 + v1 + v2) / 4)
-                few = self.persons <= 6
-                # și o lovitură văzută pe schelet: fără ea, săriturile din fața scenei arată ca o bătaie
-                strike = any(v > 0.15 for v in self.fight_pairs.values())
-                if self.vp_hits >= 2 and close and few and strike and time.time() - self.vp_alert_t > 20 \
-                        and self._armed(time.time()):
+                # fără lovitura pe schelet ca și condiție: X3D nu trece de prag la dansul din fața scenei,
+                # iar lovitura pe schelet rata majoritatea bătăilor (eval/violence_eval.py).
+                # În mosh pit modelul vede „bătaie”: dacă tocmai am semnalat turbulență pe cameră, ea acoperă incidentul.
+                if self.vp_hits >= 2 and close and time.time() - self.vp_alert_t > 20 \
+                        and now - self.turb_alert_t > 30 and self._armed(time.time()):
                     self.vp_alert_t = time.time()
                     W, H = self.frame_wh if hasattr(self, "frame_wh") else (1, 1)
                     mx, my = close[1] / max(W, 1), close[2] / max(H, 1)
                     self._emit("CONFLICT", "start", mx, my,
-                               f"model video RWF-2000: P(bătaie)={p:.2f}, două persoane în contact", [], round(p, 2))
+                               f"model video X3D: P(bătaie)={p:.2f}, două persoane apropiate", [], round(p, 2))
             except Exception as e:
                 print("violence error", e)
             finally:
                 self.vp_busy = False
         threading.Thread(target=work, daemon=True).start()
 
-    def _flow(self, frame, now, xyxy, W, H):
+    def _flow_cells(self, frame):
+        """Fluxul optic față de cadrul anterior, mediat pe o grilă 9×16: (9, 16, 2), „cut” sau None."""
+        H, W = frame.shape[:2]
         small = cv2.resize(frame, (320, int(320 * H / W)))
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         if self.prev_gray is None or self.prev_gray.shape != gray.shape:
             self.prev_gray = gray
-            return
+            return None
         # tăietură de montaj / reluarea clipului: scena se schimbă brusc → nu e mișcare a mulțimii
         if cv2.absdiff(self.prev_gray, gray).mean() > 38:
             self.prev_gray = gray
+            return "cut"
+        flow = cv2.calcOpticalFlowFarneback(self.prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+        self.prev_gray = gray
+        gh, gw = 9, 16
+        hh, ww = gray.shape
+        return flow[: hh - hh % gh, : ww - ww % gw].reshape(gh, hh // gh, gw, ww // gw, 2).mean(axis=(1, 3))
+
+    def _flow_update(self, cells, now, xyxy, W, H):
+        if cells is None:
+            return
+        if isinstance(cells, str):  # tăietură
             self.flow_hist.clear()
             self.turb_hot = 0.0
             self.cut_t = now
             self.flow_vec = np.zeros(2)
             return
-        flow = cv2.calcOpticalFlowFarneback(self.prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
-        self.prev_gray = gray
-        gh, gw = 9, 16
-        hh, ww = gray.shape
-        cells = flow[: hh - hh % gh, : ww - ww % gw].reshape(gh, hh // gh, gw, ww // gw, 2).mean(axis=(1, 3))
+        gh, gw = cells.shape[:2]
         # compensare mișcare cameră (panoramare / zoom lent): scădem mișcarea mediană a întregului cadru
         cells = cells - np.median(cells.reshape(-1, 2), axis=0)
         self.flow_hist.append(cells)
@@ -747,23 +966,28 @@ class Camera(threading.Thread):
         mean_v = stack.mean(axis=0)
         var_v = stack.var(axis=0).sum(axis=-1)  # varianța vitezei în timp, per celulă
         mag = np.linalg.norm(mean_v, axis=-1)
-        # densitate per celulă din detecții (proxy local)
+        # densitate per celulă din detecții (proxy local) și celulele acoperite de persoane
         dens = np.zeros((gh, gw), np.float32)
+        occ = np.zeros((gh, gw), np.uint8)
         for x1, y1, x2, y2 in xyxy:
             cx, cy = int((x1 + x2) / 2 / W * gw), int(min(y2, H - 1) / H * gh)
             if 0 <= cx < gw and 0 <= cy < gh:
                 dens[cy, cx] += 1
+            occ[int(max(y1, 0) / H * gh):int(min(y2, H - 1) / H * gh) + 1,
+                int(max(x1, 0) / W * gw):int(min(x2, W - 1) / W * gw) + 1] = 1
         act = (np.linalg.norm(stack, axis=-1).mean(axis=0) > 0.25).astype(np.float32)
-        dens_proxy = np.maximum(dens, act * 0.5)
-        pressure = dens_proxy * var_v
+        # doar lângă oameni: ecranele LED, luminile și steagurile nu sunt mulțime
+        dens_proxy = np.maximum(dens, act * 0.5) * cv2.dilate(occ, np.ones((3, 3), np.uint8))
+        # viteza în înălțimi de corp, nu în pixeli (fluxul e calculat la 320 px lățime): cineva trecând chiar
+        # prin fața camerei nu mai cântărește cât o mulțime întreagă, iar scena departe nu e subestimată
+        hm = float(np.median([y2 - y1 for _, y1, _, y2 in xyxy])) if len(xyxy) else 0.25 * H
+        pressure = dens_proxy * var_v / max(hm * 320 / W, 4.0) ** 2 * 1e3
         self.pressure_grid = pressure
         top = np.sort(pressure.ravel())[-8:].mean()
-        if self.turb_base is None:
-            self.turb_base = max(top, 0.02)
-        else:
-            # bază care se adaptează lent (calibrare automată pe scena normală)
-            self.turb_base = 0.995 * self.turb_base + 0.005 * min(top, self.turb_base * 2)
-        self.turb_index = top / max(self.turb_base, 1e-3)
+        # nivel de referință fix pentru o mulțime normală (nu calibrat pe primele cadre): o mulțime deja
+        # haotică la pornirea camerei rămâne vizibilă, iar o scenă foarte calmă nu devine hipersensibilă
+        self.turb_base = self.turb_ref
+        self.turb_index = float(top / self.turb_ref)
         moving = mag > 0.3
         u = np.zeros(2)
         if moving.sum() >= 4:
@@ -780,8 +1004,14 @@ class Camera(threading.Thread):
         else:
             self.flow_deg = None
         self.flow_t = now
+        # zonă fierbinte compactă: cel puțin turb_cluster celule vecine peste prag, nu celule răzlețe
+        hot = (pressure > self.turb_sens * self.turb_ref).astype(np.uint8)
+        big = 0
+        if hot.any():
+            n, _, st, _ = cv2.connectedComponentsWithStats(hot, connectivity=8)
+            big = int(st[1:, cv2.CC_STAT_AREA].max()) if n > 1 else 0
         if self.turb_sens < 7.9 and self.turb_index > self.turb_sens and self.persons >= 5 \
-                and now - getattr(self, 'cut_t', 0) > 4:
+                and big >= self.turb_cluster and now - getattr(self, 'cut_t', 0) > 4:
             self.turb_hot += 1 / max(self.fps, 5)
         else:
             self.turb_hot = max(0.0, self.turb_hot - 0.5 / max(self.fps, 5))

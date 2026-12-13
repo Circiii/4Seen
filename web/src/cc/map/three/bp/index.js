@@ -176,8 +176,6 @@ export function makeBP(shared) {
   const furn = makeFurniture(FOOT); top.add(furn);
   X.makeStringLights([[NODES.n1, NODES.n2, NODES.n3], [NODES.r3, NODES.c1, NODES.c2]], "#ffd28a");
 
-  // ---------- artificii ----------
-  const fireworks = X.makeFireworks(); top.add(fireworks.group);
 
   // ---------- becurile: un singur InstancedMesh ----------
   top.updateMatrixWorld(true);
@@ -207,7 +205,6 @@ export function makeBP(shared) {
     for (const m of mats) { m.fog = false; if (isGround) { m.depthTest = false; m.depthWrite = false; m.transparent = true; } } // sol: totul în lista transparentă, ordonat doar prin renderOrder
   });
   prep(top, false); prep(ground, true);
-  animated(fireworks.group);
 
   let drawCalls = 0, instances = 0;
   top.traverse(o => { if (o.isMesh || o.isLine) { drawCalls++; if (o.isInstancedMesh) instances += o.count; } });
@@ -225,7 +222,6 @@ export function makeBP(shared) {
       });
       for (const m of ledExtra) { m.uniforms.uTime.value = t; m.uniforms.uBeat.value = beat; m.uniforms.uScene.value = Math.floor(bar / 8); }
       for (const f of anim) f(t);
-      fireworks.update(t, drop, stages[0].top, stages[0].pal);
     },
   };
 }

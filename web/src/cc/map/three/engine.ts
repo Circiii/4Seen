@@ -76,6 +76,55 @@ function bake(root: THREE.Object3D) {
   }
 }
 
+/** cât din saturația culorilor păstrează macheta: aproape monocromă, culoarea rămâne pentru date (risc, rute) */
+const MODEL_SAT = 0.14
+const hsl = { h: 0, s: 0, l: 0 }
+const mute = (c: THREE.Color) => {
+  c.getHSL(hsl)
+  c.setHSL(hsl.h, hsl.s * MODEL_SAT, hsl.l)
+}
+const muteAttr = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => {
+  const c = new THREE.Color()
+  for (let i = 0; i < a.count; i++) {
+    mute(c.setRGB(a.getX(i), a.getY(i), a.getZ(i)))
+    a.setXYZ(i, c.r, c.g, c.b)
+  }
+  a.needsUpdate = true
+}
+/**
+ * aspectul de centru de comandă: festivalul și orașul devin o machetă neutră (culorile de spectacol se sting),
+ * iar ce rămâne colorat pe hartă e informația. Se trece o dată, la construcție; `skip` rămân cum sunt.
+ */
+function muteModel(root: THREE.Object3D, skip: Set<THREE.Object3D>) {
+  const seen = new Set<object>()
+  const walk = (o: THREE.Object3D) => {
+    if (skip.has(o)) return
+    const m = o as THREE.Mesh
+    const im = o as THREE.InstancedMesh
+    if (im.isInstancedMesh && im.instanceColor && !seen.has(im.instanceColor)) {
+      seen.add(im.instanceColor)
+      muteAttr(im.instanceColor)
+    }
+    const col = m.geometry?.attributes?.color
+    if (col && !seen.has(col)) {
+      seen.add(col)
+      muteAttr(col)
+    }
+    const mats = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []
+    for (const mat of mats) {
+      if (seen.has(mat)) continue
+      seen.add(mat)
+      const mm = mat as THREE.MeshLambertMaterial
+      if (mm.color?.isColor) mute(mm.color)
+      if (mm.emissive?.isColor) mute(mm.emissive)
+      const u = (mat as THREE.ShaderMaterial).uniforms
+      if (u) for (const k in u) if ((u[k].value as THREE.Color)?.isColor) mute(u[k].value as THREE.Color)
+    }
+    o.children.forEach(walk)
+  }
+  walk(root)
+}
+
 /** materialele aditive se scriu premultiplicat (culoare × alfa o singură dată) */
 function premultiplyAdditive(root: THREE.Object3D) {
   root.traverse((o) => {
@@ -174,6 +223,9 @@ export async function createEngine(map: MlMap, graph: Graph, dead: () => boolean
   groundScene.add(lamps.ground)
   scene.add(city.mesh, trees, wreck, lamps.top, bp.top, more.top, crowd.mesh, routes.group)
   premultiplyAdditive(scene)
+  // marea rămâne a ei (reperul geografic); mulțimea (culoarea riscului) și rutele sunt date
+  muteModel(scene, new Set<THREE.Object3D>([crowd.mesh, routes.group]))
+  muteModel(groundScene, new Set<THREE.Object3D>([sea.group]))
   groundScene.updateMatrixWorld(true)
 
   let renderer: THREE.WebGLRenderer | null = null
@@ -239,13 +291,13 @@ export async function createEngine(map: MlMap, graph: Graph, dead: () => boolean
       last = now
       const t = (now - t0) / 1000
       shared.uTime.value = t
-      // pulsul muzicii (~126 BPM), același cu săritul publicului
-      shared.uBeat.value = Math.pow(Math.max(0, Math.sin(t * 13.19)), 3)
+      // fără pulsul muzicii: publicul stă, luminile nu bat în ritm (aspect de centru de comandă, nu de concert)
+      shared.uBeat.value = 0
       city.mat.uniforms.uTime.value = t
       for (const m of sea.mats) m.uniforms.uTime.value = t
-      // spectacolul: 126 BPM, câte 8 măsuri pe fiecare „look”; la 24 de măsuri, 8 sunt drop (lasere, strobe, CO₂, artificii)
+      // ecranele scenelor își schimbă rar imaginea (la câteva zeci de secunde)
       const bar = Math.floor((t * 126) / 60 / 4)
-      shared.uDrop.value = bar % 24 >= 16 ? 1 : 0
+      shared.uDrop.value = 0
       bp.update(t, shared.uBeat.value, bar, shared.uDrop.value)
       more.update(t, shared.uBeat.value, bar, shared.uDrop.value)
       routes.update(t, dt)

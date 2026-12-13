@@ -814,35 +814,13 @@ function triLogoTexture(text, col) {
 }
 
 /** animația scenei: fasciculele se mișcă pe ritm, culorile se schimbă la fiecare 8 măsuri */
-export function animateStage(st, t, beat, bar, energy = 1, drop = 0) {
-  const scene = Math.floor(bar / 8);
-  const pal = st.pal;
-  const look = (scene + (st.spec.seed || 0)) % 4;
-  const lift = drop > 0.5 ? 1.35 : 1;
-  for (const b of st.beams) {
-    const u = (b.k + 0.5) / b.n - 0.5;
-    let pan, tilt;
-    if (look === 0) { pan = Math.sin(t * 0.7 + b.phase) * 0.55; tilt = -0.55 + Math.sin(t * 0.9 + b.phase * 1.3) * 0.25; }
-    else if (look === 1) { pan = u * 1.6 * Math.cos(t * 0.5); tilt = -0.9 + Math.abs(Math.sin(t * 1.2)) * 0.5; }
-    else if (look === 2) { pan = (b.top ? 1 : -1) * Math.sin(t * 1.1 + u * 3) * 0.7; tilt = -0.35 - (b.top ? 0.3 : 0.1); }
-    else { pan = u * 2.2; tilt = -1.15 + Math.sin(t * 2.4 + u * 9) * 0.12; }
-    b.piv.rotation.set(-tilt - (b.top ? 0.12 : -0.35), pan, 0, "YXZ");
-    b.piv.updateMatrix();
-    const ci = (b.k + scene) % 3;
-    b.mat.uniforms.uCol.value.copy(pal[ci]);
-    const strobe = look === 3 && drop > 0.5 ? (Math.sin(t * 14 + b.k) > 0.2 ? 1 : 0.45) : 1;
-    b.mat.uniforms.uInt.value = (0.12 + beat * 0.14) * strobe * energy * lift;
-  }
-  const on = drop > 0.5;
-  for (const l of st.lasers) {
-    l.piv.visible = on;
-    l.mat.opacity = on ? 0.5 * energy : 0;
-    if (!on) continue;
-    l.piv.rotation.set(-0.08 - Math.abs(Math.sin(t * 0.6 + l.i)) * 0.25, ((l.i / 3) - 0.5) * 1.2 + Math.sin(t * 1.4) * 0.3, 0, "YXZ");
-    l.piv.updateMatrix();
-  }
-  for (const s of st.screens) { s.uniforms.uTime.value = t; s.uniforms.uBeat.value = beat; s.uniforms.uScene.value = scene; s.uniforms.uOn.value = 0.45 + 0.55 * energy; }
-  st.wash.color.copy(pal[scene % 3]).multiplyScalar((0.13 + beat * 0.1) * energy * lift);
+export function animateStage(st, t, beat, bar, energy = 1) {
+  // centru de comandă, nu spectacol: fără fascicule, lasere sau stroboscop; ecranele rămân aprinse, stinse și calme,
+  // iar scena primește o lumină albă discretă, ca să i se citească volumul
+  for (const b of st.beams) b.piv.visible = false;
+  for (const l of st.lasers) { l.piv.visible = false; l.mat.opacity = 0; }
+  for (const s of st.screens) { s.uniforms.uTime.value = t * 0.08; s.uniforms.uBeat.value = 0; s.uniforms.uScene.value = 0; s.uniforms.uOn.value = 0.22; }
+  st.wash.color.setRGB(0.07, 0.075, 0.08).multiplyScalar(0.6 + 0.4 * energy);
 }
 
 // ================= ROATA MARE =================

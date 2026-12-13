@@ -54,6 +54,7 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
   - tipul „Cădere”, zona „Scena 2” și camera CAM4;
   - imaginea camerei, cu fețe pixelate; click pe ea o deschide pe tot ecranul;
   - „Sugestie”: medicul cel mai apropiat, ales automat, cu ETA și timpul câștigat ocolind mulțimea;
+  - sub sugestie, dacă altă echipă e mai aproape în linie dreaptă: „M3 e mai aproape, dar prin mulțime ar ajunge în …”. Pe hartă, rutele au etichetele „cel mai rapid” și „scurt, prin mulțime”;
   - bara „Așteaptă confirmarea”, cu 45 s și numele echipei următoare.
 - Apăsați „Confirmă”: „operatorul vede clipul și confirmă; dacă e alarmă falsă, apasă «Fals pozitiv» și echipa se întoarce”.
 - Pe hartă, ruta albă merge pe drumul tehnic, iar cea roșie punctată e drumul prin mulțime. Lângă echipă apare cardul ei de sticlă: minutele până la incident, cât din drum a parcurs și butonul de telefon.
@@ -110,4 +111,5 @@ Camerele sunt filmări reale de festival (CAM1 și CAM2 de la Beach, Please! 202
 - „De unde datele pentru ML?” Acum: sintetice, calibrate pe cifre publice și pe literatura medicală de festival; nota modelului e în „Jurnal”. La BP: fișele SAJ/ISU pe oră și zonă, cashless și camerele. Codul de antrenare e același.
 - „Cât costă?” Laptopul nostru duce 4 camere la ~15–18 FPS; un server cu 4 GPU-uri ar duce ~50 (estimare). Se folosesc camerele existente.
 - „Ce aduce față de un dispecerat clasic?” Acolo alerta pleacă de la un om care sună. Aici camera vede, iar sistemul alege echipa și ruta care ocolește mulțimea (Weidmann + Dijkstra), cu prognoză și pre-poziționare.
+- „Și dacă trebuie evacuat?” Butonul „Evacuare” de sub titlu: fiecare zonă primește ieșirea (sau două), textul pentru LED și instrucțiunea pentru stewarzi; săgețile verzi arată fluxul pe hartă. La scenariul serii ies ~36 min, iar pentru 8 min (Green Guide) ar trebui ~200 m de ieșiri. Lățimile sunt presupuse, deci cifra e orientativă. Cu un incident deschis, zona din jurul lui iese pe altă parte.
 - „E software oficial Beach, Please!?” Nu. Harta e pusă pe terenul real al festivalului, dar amplasarea din interior și datele sunt simulate.

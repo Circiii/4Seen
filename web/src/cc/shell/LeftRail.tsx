@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import { GAP, NAV_H, RAIL_L } from "../layout"
 import { useUI, type Filter } from "../ui"
 import { RiskCard } from "./RiskCard"
+import { EvacCard } from "../safety/EvacCard"
 import { WatchList } from "./WatchList"
 import { camAlerts, camTone, DOT, TEAM_OF, teamTone, type Tone } from "./status"
 
@@ -25,6 +26,7 @@ export function LeftRail() {
         <Rise i={1}>
           <StatusCard />
         </Rise>
+        <EvacCard />
         <Rise i={2}>
           <RiskCard />
         </Rise>

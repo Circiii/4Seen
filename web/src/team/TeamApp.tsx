@@ -214,6 +214,9 @@ export function TeamApp() {
   const tone = i ? TYPE_TONE[i.type] : "crit"
   const rem = i && graph ? remaining(graph, t, i) : { secs: null, m: null }
   const gain = i && i.naive_eta && i.eta != null ? i.naive_eta - i.eta : 0
+  // ruta schimbată pe drum (incident nou pe traseu sau aglomerație): arătată un minut și jumătate
+  const lastRr = i?.reroutes?.length ? i.reroutes[i.reroutes.length - 1] : null
+  const rerouted = lastRr && nowS - lastRr.ts < 90 ? lastRr : null
   const [action, label] = i ? NEXT[i.status] ?? NEXT.alocat! : ["", ""]
   const ackLeft = i?.status === "alocat" && i.t_assign ? Math.max(0, ACK_WINDOW - (nowS - i.t_assign)) : null
   const post = t && graph?.nodes[t.node]?.name
@@ -375,6 +378,9 @@ export function TeamApp() {
                         <span className="text-[13px] font-medium text-go">
                           <span className="tnum">{mmss(gain)}</span> câștigat ocolind mulțimea
                         </span>
+                      )}
+                      {rerouted && (
+                        <span className="text-[13px] leading-snug font-medium text-warn">Rută nouă: {rerouted.why}</span>
                       )}
                     </div>
                   </div>

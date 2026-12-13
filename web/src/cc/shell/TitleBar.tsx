@@ -6,6 +6,7 @@ import type { Mode } from "@/lib/types"
 import { AddCamera } from "../AddCamera"
 import { GAP, NAV_H, RAIL_L, RAIL_R, TITLE_H } from "../layout"
 import { IncidentMenu, switchMode } from "./tools"
+import { EvacToggle } from "../safety/EvacCard"
 
 /** titlul mare din centru și pastilele de sub el: incidentul de test (Demo) sau camera nouă (Live), apoi modul */
 export function TitleBar() {
@@ -25,6 +26,7 @@ export function TitleBar() {
       </motion.h1>
       <div className="pointer-events-auto flex items-center gap-2.5">
         {mode === "live" ? <AddCamera /> : <IncidentMenu />}
+        <EvacToggle />
         <AnimatedTabs<Mode>
           aria-label="Sursa camerelor"
           variant="pill"

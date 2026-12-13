@@ -23,6 +23,7 @@ import { LiveImg } from "@/cc/LiveImg"
 import { useUI } from "@/cc/ui"
 import { Bang, Countdown, Frame, isCrit, NoSignal, NoteInput, PILL_PRIMARY, useCamClock } from "./bits"
 import { agoText, cap, clockOf, closedAt, EASE, etaLeft, headline, incUrl, isOpen, isVoid, lastAssign, one, send, statusLabel } from "./lib"
+import { RouteNotes } from "@/cc/safety/RouteNotes"
 
 /** alerta deschisă, ca în referință: cerc „!”, zona afectată, imaginea camerei, sugestia și acțiunile */
 export function AlertCard({ i, onCollapse }: { i: Incident; onCollapse: () => void }) {
@@ -215,6 +216,7 @@ function Suggestion({ i, team, nowS }: { i: Incident; team?: Team; nowS: number 
       >
         {body}
       </p>
+      {!stuck && <RouteNotes i={i} />}
       {ackLeft != null && (
         <div className="mt-2.5 pl-[22px]">
           <div className="flex justify-between gap-2 text-[12px]">

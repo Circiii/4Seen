@@ -31,6 +31,13 @@ Ideea: Un sistem de siguranță pentru festivaluri care observă problemele din 
 
 Cele două componente opționale pot lipsi din demo. Restul sistemului nu depinde de ele.
 
+### Trasee de siguranță și evacuare (`sitegraph.py`, `evacuare.py`)
+
+- **Ruta echipei ocolește incidentele.** Aleile din cercul de ~30 m din jurul unui incident deschis costă de 2,5 ori mai mult. Când apare un incident nou, echipa deja pe drum primește o rută nouă doar dacă e mai bună cu cel puțin 15 s (sau 15%). Pe hartă, în alertă și pe telefon scrie de ce: „ocolește conflictul din Mulțime Main Stage, pe la Intersecție Est”.
+- **Cea mai apropiată nu e mereu cea mai rapidă.** Dacă echipa cea mai apropiată ar trebui să treacă prin mulțime, alerta spune asta cu cifre: „M3 e mai aproape (267 m), dar prin mulțime ar ajunge în 7:56”. Pe hartă, cele două rute au eticheta lor: „cel mai rapid” și „scurt, prin mulțime”.
+- **Evacuare pe zone (butonul „Evacuare”).** Fiecare zonă primește una sau două ieșiri, cu procente, un text pentru ecranele LED și o instrucțiune pentru stewarzi. Timpul de golire = mersul (Weidmann) + coada la cel mai îngust punct, la 82 pers/m/min (Green Guide). Oamenii sunt împărțiți în grupuri de 1.000 și trimiși pe rând la ieșirea unde ar termina cel mai devreme. Zonele aflate într-un cerc de pericol ies pe altă parte. Calculul durează 1–4 ms și se reface la fiecare incident.
+- **Cifrele sunt orientative.** Lățimile porților și ale aleilor sunt presupuse, iar două dintre ieșiri (camping, urgență Est) le-am pus noi și sunt marcate „urgență”. La scenariul serii (~131 mii de oameni) golirea durează ~36 min, cu blocajul la ieșirea din camping. Pentru 8 min (Green Guide) ar trebui ~200 m de ieșiri; schema are 65 m. Asta e o constatare pe o schemă, nu planul de evacuare al festivalului.
+
 ### Ce e simulat (o spunem deschis)
 
 - Harta e pusă pe terenul Nibiru dintre Costinești și Tuzla, unde se ține Beach, Please! (OpenStreetMap). Zonele și scenele din interior sunt o amplasare orientativă, nu harta oficială BP. Imaginea din satelit e mai veche decât festivalul.

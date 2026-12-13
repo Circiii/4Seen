@@ -39,6 +39,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+import evacuare
 from risk import BASE_DENS, RiskModel, zone_features
 from sitegraph import NODES, ZONES, SiteGraph
 
@@ -558,6 +559,7 @@ def live_risk():
 def compute_risk():
     if MODE == "live":  # fără prognoză și fără pre-poziționare: ambele depind de scenariul simulat
         RISK.update(zones=live_risk(), forecast={}, steps=[], recs=[], forecast_available=False, mode="live")
+        RISK["egress"] = egress_plan()
         return
     feats = live_zone_features()
     obs = zone_obs()
@@ -581,6 +583,72 @@ def compute_risk():
     RISK["zones"], RISK["forecast"], RISK["steps"] = zones, fc, steps
     RISK["recs"] = recommendations(zones, fc)
     RISK["forecast_available"], RISK["mode"] = True, "demo"
+    RISK["egress"] = egress_plan()
+
+
+# ---------------- trasee de siguranță: evacuare și rerutare ----------------
+def incident_circles(exclude=None):
+    """Razele de evitat: incidentele deschise ale modului curent (mai puțin cel spre care merge echipa)."""
+    return [evacuare.danger_of(i) for i in mode_incidents() if i["status"] not in CLOSED and i["id"] != exclude]
+
+
+def egress_plan():
+    """Planul de evacuare pe zone cu densitatea de acum și incidentele deschise (evacuare.py)."""
+    dens = densities()
+    plan = evacuare.plan_evacuation(dens, incident_circles())
+    if MODE == "live":
+        obs = zone_obs()
+        for zid, z in plan["zones"].items():
+            z["measured"] = bool(zid in obs and obs[zid]["live"])
+    else:
+        for z in plan["zones"].values():
+            z["measured"] = False
+    plan["mode"] = MODE
+    return plan
+
+
+def update_egress():
+    """După un incident nou sau închis: planul se reface imediat, nu la următorul ciclu de 2 s."""
+    try:
+        RISK["egress"] = egress_plan()
+        broadcast({"t": "egress", "e": RISK["egress"]})
+    except Exception as e:  # planul de evacuare nu are voie să oprească dispeceratul
+        print("egress error", type(e).__name__, e)
+
+
+def reroute_teams():
+    """Echipele alocate sau în drum: dacă alt drum e clar mai bun acum (un incident nou pe traseu, o zonă
+    aglomerată), ruta se schimbă, iar operatorul și echipa văd de ce și cât se câștigă."""
+    dens = None
+    for t in TEAMS.values():
+        if t["status"] not in ("alocat", "în drum") or not t.get("route") or not t.get("incident"):
+            continue
+        inc = INCIDENTS.get(t["incident"])
+        if not inc or inc["status"] in CLOSED or not inc.get("target_node"):
+            continue
+        if time.time() - (inc.get("reroutes") or [{"ts": 0}])[-1]["ts"] < 8:
+            continue
+        dens = dens if dens is not None else densities()
+        moving = t["status"] == "în drum"
+        new = graph.replan(t["route"], t["leg_i"] if moving else 0, t["leg_t"] if moving else 0.0,
+                           inc["target_node"], dens, incident_circles(inc["id"]), committed=moving)
+        if not new:
+            continue
+        last = math.hypot(inc["x"] - NODES[inc["target_node"]][0], inc["y"] - NODES[inc["target_node"]][1])
+        old_rest = t["route"]["path"][(t["leg_i"] if moving else 0) + 1:]
+        info = {"ts": time.time(), "why": new.pop("why"), "gain_s": round(new.pop("gain_s")),
+                "reason": new.pop("reason"), "skip": new.pop("skip"), "old_path": old_rest}
+        leg_t = new.pop("leg_t")
+        new["secs"] += last
+        new["meters"] += last
+        t.update({"route": new, "leg_i": 0, "leg_t": leg_t})
+        inc["route"], inc["eta"] = new, round(new["secs"])
+        inc["reroutes"] = (inc.get("reroutes") or []) + [info]
+        g = info["gain_s"]
+        delta = f"câștigă {fmt_secs(g)}" if g > 0 else f"+{fmt_secs(-g)} pe drum, dar sigur" if g < 0 else "același timp"
+        audit(f"{t['name']}: rută recalculată spre {inc['id']} — {info['why']}; {delta}", "dispatch", inc["id"],
+              cat="dispecerat")
+        broadcast({"t": "incident", "i": public_inc(inc)})
 
 
 def recommendations(zones, fc):
@@ -733,6 +801,8 @@ def create_incident(ev, simulated=False):
     audit(f"{ev['type']} detectat — {inc['zone_name']} ({inc['detail']}{conf})" + (" [SIMULAT]" if simulated else ""),
           "alert", iid, actor="operator" if simulated else "sistem", cat="alerta", cam=inc["camera"])
     dispatch(inc)
+    reroute_teams()  # incidentul nou poate sta în calea altor echipe
+    update_egress()
     return inc
 
 
@@ -752,7 +822,7 @@ async def add_caption(inc, jpeg):
 
 def team_route(tid, inc, target, dens):
     """Ruta echipei până la incident (graf + ultimii metri până la punctul exact)."""
-    r = graph.route(TEAMS[tid]["node"], target, dens, aware=True)
+    r = graph.route(TEAMS[tid]["node"], target, dens, aware=True, avoid=incident_circles(inc["id"]))
     if not r:
         return None
     last = math.hypot(inc["x"] - NODES[target][0], inc["y"] - NODES[target][1])
@@ -783,12 +853,22 @@ def dispatch(inc, actor="sistem"):
         return
     cands.sort(key=lambda c: c[1]["secs"])
     tid, r = cands[0]
+    # cea mai apropiată ca distanță nu e mereu cea mai rapidă: o arătăm când diferă
+    near = min(cands, key=lambda c: (graph.route(TEAMS[c[0]]["node"], target, dens, aware=False) or {"meters": 1e9})["meters"])
+    if near[0] != tid:
+        nm = graph.route(TEAMS[near[0]]["node"], target, dens, aware=False)
+        inc["nearest"] = {"team": near[0], "m": round(nm["meters"]), "eta": round(near[1]["secs"]),
+                          "naive_eta": round(nm["secs"] + math.hypot(inc["x"] - NODES[target][0], inc["y"] - NODES[target][1]))}
+    else:
+        inc["nearest"] = None
     assign(inc, tid, r, dens, cands[1:4], actor)
 
 
 def assign(inc, tid, r, dens, alts=(), actor="sistem"):
     target = inc["target_node"]
     naive = graph.route(TEAMS[tid]["node"], target, dens, aware=False)
+    if naive:  # aceiași ultimi metri până la punctul exact ca la ruta aleasă, ca timpii să fie comparabili
+        naive["secs"] += math.hypot(inc["x"] - NODES[target][0], inc["y"] - NODES[target][1])
     t = TEAMS[tid]
     t.update({"status": "alocat", "incident": inc["id"], "route": r, "leg_i": 0, "leg_t": 0.0})
     if inc["t_assign"] is None:  # KPI = prima alocare (realocările nu o mută)
@@ -835,6 +915,7 @@ def close_incident(inc, status, reason=None, actor="sistem"):
     elif tid:  # telefonul echipei nu mai arată cazul; păstrăm cine fusese trimis
         inc["team_was"], inc["team"], inc["route"] = tid, None, None
     broadcast({"t": "incident", "i": public_inc(inc)})
+    update_egress()
 
 
 def public_inc(inc):
@@ -998,6 +1079,10 @@ async def ticker():
                 broadcast({"t": "risk", **RISK})
             except Exception as e:
                 print("risk error", e)
+            try:
+                reroute_teams()
+            except Exception as e:
+                print("reroute error", type(e).__name__, e)
 
 
 # ---------------- HTTP ----------------
@@ -1351,7 +1436,10 @@ async def api_simulate(body: dict):
     typ = {"CADERE": "CĂDERE", "TURBULENTA": "TURBULENȚĂ"}.get(typ, typ)
     x1, y1, x2, y2 = CAM_RECT.get(zid) or (*centroid(ZONES[zid]["poly"]),) * 2
     import random
-    ev = {"type": typ, "zone": zid, "mx": random.uniform(x1, x2), "my": random.uniform(y1, y2),
+    # punctul exact (metri pe hartă) se poate da pentru scenarii reproductibile; altfel unul la întâmplare în zonă
+    mx = float(body["mx"]) if "mx" in body else random.uniform(x1, x2)
+    my = float(body["my"]) if "my" in body else random.uniform(y1, y2)
+    ev = {"type": typ, "zone": zid, "mx": mx, "my": my,
           "detail": body.get("detail", "eveniment simulat pentru test"), "ts": time.time()}
     inc = create_incident(ev, simulated=True)
     return {"ok": True, "id": inc["id"]}

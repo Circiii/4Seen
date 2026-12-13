@@ -77,6 +77,54 @@ export interface Incident {
   naive_eta?: number | null
   naive_path?: string[] | null
   alts?: { team: string; eta: number }[]
+  /** echipa cea mai apropiată ca distanță, când nu e cea trimisă (ar ajunge mai târziu, prin mulțime) */
+  nearest?: { team: string; m: number; eta: number; naive_eta: number } | null
+  /** rutele recalculate pe drum: de ce și cât s-a câștigat (negativ = ocol mai lung, dar sigur) */
+  reroutes?: Reroute[]
+}
+
+export interface Reroute { ts: number; why: string; gain_s: number; reason: "incident" | "densitate"; skip: string[]; old_path: string[] }
+
+// ---------- evacuarea pe zone (evacuare.py) ----------
+export interface EgressSplit { exit: string; exit_name: string; people: number; share: number; path: string[]; walk_s: number; queue_s: number; clearance_s: number; meters: number }
+export interface EgressZone {
+  name: string
+  node: string
+  people: number
+  dens: number
+  /** nivelul de serviciu Fruin pentru mers (A liber … F blocaj) */
+  los: "A" | "B" | "C" | "D" | "E" | "F"
+  in_danger: boolean
+  exit: string | null
+  exit_name: string | null
+  path: string[]
+  splits: EgressSplit[]
+  walk_s: number | null
+  queue_s: number | null
+  clearance_s: number | null
+  meters: number
+  bottleneck: { id: string; kind: "exit" | "edge"; name: string; min: number } | null
+  led: string
+  steward: string
+  /** în Live: densitatea vine de la o cameră (altfel e cea tipică a zonei) */
+  measured?: boolean
+}
+export interface EgressExit { name: string; width: number; ppm: number; people: number; queue_s: number; assumed: boolean; x: number; y: number; open: boolean }
+export interface EgressDanger { id: string | null; x: number; y: number; r: number; type: IncType | null; zone: string | null; zone_name: string | null; label: string }
+export interface Egress {
+  zones: Record<string, EgressZone>
+  exits: Record<string, EgressExit>
+  people: number
+  total_s: number | null
+  baseline_s?: number | null
+  changed?: string[]
+  bottleneck: { id: string; kind: "exit" | "edge"; name: string; people: number; ppm: number; min: number } | null
+  width_m: number
+  need_width_m: number
+  dangers: EgressDanger[]
+  closed: [string, string][]
+  flow_ppm: number
+  mode?: Mode
 }
 
 export interface CamState {
@@ -176,6 +224,8 @@ export interface Risk {
   meta: RiskMeta
   forecast_available?: boolean
   mode?: Mode
+  /** planul de evacuare pe zone, refăcut la 2 s și la fiecare incident */
+  egress?: Egress
 }
 
 export interface AuditEntry { ts: number; clock: string; msg: string; kind: string; ref?: string | null; id?: number; actor?: string; cat?: string; mode?: Mode; cam?: string | null }

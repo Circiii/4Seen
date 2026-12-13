@@ -15,6 +15,7 @@ import { CamMarkers, IncidentMarkers, SiteLabels, TeamMarkers } from "./markers"
 import { MapPopup } from "./MapPopup"
 import { useMapUi } from "./mapStore"
 import { newestOpenId } from "./model"
+import { EvacLayer, ExitMarkers, RouteTags } from "./safety"
 import { baseStyle } from "./style"
 
 export function MapCanvas() {
@@ -130,8 +131,11 @@ export function MapCanvas() {
             <CrowdLayer />
             <SiteLayers />
             <ConeLayer />
+            <EvacLayer />
             <RouteLayers />
             <SiteLabels />
+            <ExitMarkers />
+            <RouteTags />
             <CamMarkers />
             <TeamMarkers />
             <IncidentMarkers />

@@ -14,6 +14,8 @@ V0 = 1.34
 RHO_MAX = 5.4
 V_MIN = 0.12  # m/s — echipa tot înaintează, greu, prin mulțime foarte densă
 V_SERVICE = 2.2  # m/s — mers alert / alergare ușoară pe drum tehnic gol
+AVOID_FACTOR = 2.5  # o alee prin raza altui incident costă de 2,5 ori timpul ei: o ocolim când ocolul e rezonabil
+REROUTE_MIN_S = 15.0  # traseul unei echipe pornite se schimbă doar pentru un câștig clar (și ≥ 15% din rest)
 
 
 def weidmann_speed(rho: float) -> float:
@@ -133,6 +135,21 @@ def point_in_poly(x, y, poly):
     return inside
 
 
+def seg_dist(px, py, ax, ay, bx, by):
+    """Distanța de la punctul (px, py) la segmentul A–B."""
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2)) if l2 else 0.0
+    return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
+
+def edge_hits(a, b, circles):
+    """Cercurile (x, y, r) pe care le atinge aleea a–b."""
+    ax, ay, _ = NODES[a]
+    bx, by, _ = NODES[b]
+    return [c for c in circles if seg_dist(c["x"], c["y"], ax, ay, bx, by) <= c["r"]]
+
+
 def zone_of_point(x, y):
     for zid, z in ZONES.items():
         if point_in_poly(x, y, z["poly"]):
@@ -166,8 +183,14 @@ class SiteGraph:
             return d / V_SERVICE
         return d / weidmann_speed(density.get(zone, 0.5))
 
-    def route(self, src, dst, density, aware=True):
-        """Dijkstra. aware=False → cel mai scurt drum ca distanță (cum ar alege un om pe hartă)."""
+    def cost(self, a, b, d, zone, density, avoid=()):
+        """Costul folosit la alegerea drumului: timpul de mers, înmulțit dacă aleea trece prin raza unui incident."""
+        t = self.edge_time(d, zone, density)
+        return t * AVOID_FACTOR if avoid and edge_hits(a, b, avoid) else t
+
+    def route(self, src, dst, density, aware=True, avoid=()):
+        """Dijkstra. aware=False → cel mai scurt drum ca distanță (cum ar alege un om pe hartă).
+        avoid: cercuri {x, y, r} în jurul altor incidente; drumul le ocolește, dar secs rămâne timpul real de mers."""
         dist = {src: 0.0}
         prev = {}
         pq = [(0.0, src)]
@@ -178,7 +201,7 @@ class SiteGraph:
             if c > dist.get(u, 1e18):
                 continue
             for v, d, z in self.adj[u]:
-                w = self.edge_time(d, z, density) if aware else d
+                w = self.cost(u, v, d, z, density, avoid) if aware else d
                 nc = c + w
                 if nc < dist.get(v, 1e18):
                     dist[v] = nc
@@ -206,6 +229,62 @@ class SiteGraph:
                     legs.append({"a": a, "b": b, "secs": t, "m": d, "zone": z})
                     break
         return {"path": path, "secs": secs, "meters": meters, "crowd_m": crowd_m, "legs": legs}
+
+    def replan(self, route, leg_i, leg_t, dst, density, avoid=(), min_gain=REROUTE_MIN_S, committed=True):
+        """Echipa e pe segmentul leg_i al rutei (leg_t secunde parcurse). Merită alt drum de la capătul
+        segmentului, cu densitățile și incidentele de acum? Da → ruta nouă (segmentul început + drumul nou),
+        cu motivul în cuvinte; nu → None. committed=False: echipa n-a plecat, se poate schimba tot drumul."""
+        legs = route["legs"]
+        if leg_i >= len(legs):
+            return None
+        cur = legs[leg_i]
+
+        def priced(ls):
+            return sum(self.cost(l["a"], l["b"], l["m"], l["zone"], density, avoid) for l in ls)
+
+        if not committed:
+            rest = legs[leg_i:]
+            best = self.route(cur["a"], dst, density, avoid=avoid)
+            if not best or priced(rest) - priced(best["legs"]) < max(min_gain, 0.15 * priced(rest)):
+                return None
+            skip = [l["b"] for l in rest if l["b"] not in best["path"] and l["b"] != dst]
+            hit = [c for l in rest for c in edge_hits(l["a"], l["b"], avoid)] if avoid else []
+            gain = sum(self.edge_time(l["m"], l["zone"], density) for l in rest) - best["secs"]
+            out = dict(best)
+            out.update({"why": self._why(skip, hit, rest, density, best["path"], [l["a"] for l in rest]),
+                        "skip": skip, "gain_s": gain,
+                        "reason": "incident" if hit else "densitate", "leg_t": 0.0})
+            return out
+
+        rest = legs[leg_i + 1:]
+        best = self.route(cur["b"], dst, density, avoid=avoid)
+        if not best:
+            return None
+        now, new = priced(rest), priced(best["legs"])
+        if now - new < max(min_gain, 0.15 * now):
+            return None
+        old_nodes = [l["b"] for l in rest]
+        skip = [n for n in old_nodes if n not in best["path"] and n != dst]
+        hit = [c for l in rest for c in edge_hits(l["a"], l["b"], avoid)] if avoid else []
+        real_old = sum(self.edge_time(l["m"], l["zone"], density) for l in rest)
+        gain = real_old - best["secs"]
+        why = self._why(skip, hit, rest, density, best["path"], [cur["b"]] + old_nodes)
+        out = {"path": [cur["a"]] + best["path"], "legs": [cur] + best["legs"], "secs": cur["secs"] + best["secs"],
+               "meters": cur["m"] + best["meters"], "crowd_m": (cur["m"] if cur["zone"] else 0.0) + best["crowd_m"]}
+        out.update({"why": why, "skip": skip, "gain_s": gain, "reason": "incident" if hit else "densitate",
+                    "leg_t": min(leg_t, cur["secs"])})
+        return out
+
+    def _why(self, skip, hit, rest, density, new_path, old_path):
+        """Motivul schimbării, pentru operator și echipă: ce ocolește și pe unde o ia acum."""
+        added = [self.nodes[n][2] for n in new_path[1:-1] if n not in old_path][:2]
+        via = f", pe la {', '.join(added)}" if added else ""
+        if hit:
+            return f"ocolește {hit[0].get('label') or 'incidentul'}{via}"
+        worst = max((l for l in rest if l["zone"]), key=lambda l: density.get(l["zone"], 0), default=None)
+        what = ZONES[worst["zone"]]["name"] if worst else ", ".join(self.nodes[n][2] for n in skip) or "aglomerația"
+        dens = f" ({density.get(worst['zone'], 0):.1f} p/m²)" if worst else ""
+        return f"ocolește {what}{dens}{via}"
 
     def export(self):
         return {

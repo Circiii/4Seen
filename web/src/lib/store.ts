@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { AuditEntry, CamState, Graph, Incident, Kpi, Mode, Risk, Scenario, Team, ZoneCoverage } from "./types"
+import type { AuditEntry, CamState, Egress, Graph, Incident, Kpi, Mode, Risk, Scenario, Team, ZoneCoverage } from "./types"
 
 interface State {
   ready: boolean
@@ -90,6 +90,7 @@ type Msg =
   | { t: "incident"; i: Incident }
   | { t: "audit"; e: AuditEntry }
   | { t: "incidents"; mode: Mode; list: Incident[] }
+  | { t: "egress"; e: Egress }
 
 function onMsg(d: Msg) {
   if (d.t === "state") {
@@ -121,6 +122,9 @@ function onMsg(d: Msg) {
         ...(isNew ? { focus: d.i.id, lastNew: d.i.id, fcStep: 0, view: "now" as const, camFocus: null } : {}),
       }
     })
+  } else if (d.t === "egress") {
+    // planul de evacuare refăcut imediat după un incident nou sau închis
+    useStore.setState((s) => (s.risk ? { risk: { ...s.risk, egress: d.e } } : {}))
   } else if (d.t === "incidents") {
     // după schimbarea modului sau reset, serverul trimite lista completă a modului curent
     const incidents: Record<string, Incident> = {}

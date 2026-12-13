@@ -1,4 +1,9 @@
-"""Numărare mulțime densă cu CLIP-EBC (ViT-B/16, NWPU) — opțional, pornit cu --crowd.
+"""Numărare mulțime densă — opțional, pornit cu --crowd.
+
+Pe fiecare cameră, la câteva secunde: harta de densitate (CLIP-EBC ViT-B/16 NWPU; ZIP la cerere, vezi _get),
+combinată cu casetele YOLO ale camerei (fuse) și netezită în timp (Smoother) -> cam.crowd_count, cam.crowd_map.
+Combinația: cadru „de aproape” (harta ≈ YOLO) -> YOLO; mulțime (harta mult peste YOLO) -> harta. Motivul și
+cifrele: eval/count_eval.py.
 
 Model: Yiming Ma, „CLIP-EBC: CLIP Can Count Accurately through Enhanced Blockwise Classification”
 (https://github.com/Yiming-M/CLIP-EBC, https://huggingface.co/Yiming-M/CLIP-EBC), licență MIT:
@@ -13,8 +18,8 @@ Model: Yiming Ma, „CLIP-EBC: CLIP Can Count Accurately through Enhanced Blockw
 
 Aici e doar calea de inferență (encoder ViT + prompturi vizuale + decoder + clasificare pe blocuri 8×8 px),
 rescrisă în PyTorch curent. Trăsăturile textului pentru cele 5 clase (0,1,2,3,≥4 persoane/bloc) sunt
-precalculate în models/clip_ebc_text.npy; greutățile se descarcă la prima rulare în models/hf.
-Dacă ceva lipsește sau eșuează, camera rămâne cu numărătoarea YOLO.
+precalculate în models/clip_ebc_text.npy; greutățile se descarcă la prima rulare în models/hf
+(sau cu scripts/get_crowd_models.py). Dacă ceva lipsește sau eșuează, camera rămâne cu numărătoarea YOLO.
 """
 from __future__ import annotations
 
@@ -157,22 +162,195 @@ class Counter:
         return float(dm.sum()), dm
 
 
-_counter: Counter | None = None
+# ---------------- ZIP (MobileNetV4, același autor, MIT) ----------------
+# Yiming Ma et al., „ZIP: Scalable Crowd Counting via Zero-Inflated Poisson Modeling”,
+# https://huggingface.co/Yiming-M/ZIP-T. Aici doar inferența: encoder timm + decoder ușor + capete
+# „bin” și „pi” (probabilitatea de bloc gol); ieșirea = persoane pe bloc de 16×16 px.
+ZIP_VARIANTS = {  # nume -> (repo, revizie, set de antrenare)
+    "zip-t-shb": ("Yiming-M/ZIP-T", "bf86c151d4", "shb"),
+    "zip-t-sha": ("Yiming-M/ZIP-T", "bf86c151d4", "sha"),
+    "zip-t-nwpu": ("Yiming-M/ZIP-T", "bf86c151d4", "nwpu"),
+    "zip-n-shb": ("Yiming-M/ZIP-N", "ab721f6c81", "shb"),
+    "zip-n-nwpu": ("Yiming-M/ZIP-N", "ab721f6c81", "nwpu"),
+}
+ZIP_DEFAULT = "zip-t-nwpu"  # opțional (CROWD_MODEL): ~5× mai rapid decât CLIP-EBC, dar greșește mai des de aproape
+
+
+def zip_file(variant):
+    repo, rev, ds = ZIP_VARIANTS[variant]
+    return repo, rev, f"checkpoints/{ds}/best_mae.pth"
+
+
+def _build_zip(cfg):
+    import timm
+    import torch
+    from torch import nn
+    F = torch.nn.functional
+    name = cfg["model_name"]
+    light = name in ("mobilenetv4_conv_medium",)  # ZIP-T: blocuri „light”; ZIP-N/P: „lighter”
+
+    class DS(nn.Module):  # convoluție separabilă: 3×3 pe canal + 1×1
+        def __init__(s, i, o):
+            super().__init__()
+            s.depthwise = nn.Conv2d(i, i, 3, padding=1, groups=i, bias=False)
+            s.pointwise = nn.Conv2d(i, o, 1, bias=False)
+
+        def forward(s, x):
+            return s.pointwise(s.depthwise(x))
+
+    class Block(nn.Module):  # bloc rezidual (numele câmpurilor ca în checkpoint)
+        def __init__(s, i, o):
+            super().__init__()
+            if light:
+                s.conv1, s.norm1, s.conv2 = DS(i, o), nn.BatchNorm2d(o), DS(o, o)
+            else:
+                s.conv1, s.norm1 = nn.Conv2d(i, i, 3, padding=1, groups=i, bias=False), nn.BatchNorm2d(i)
+                s.conv2 = nn.Conv2d(i, o, 1, bias=False)
+            s.norm2 = nn.BatchNorm2d(o)
+            s.downsample = nn.Sequential(nn.Conv2d(i, o, 1, bias=False), nn.BatchNorm2d(o)) if i != o else nn.Identity()
+
+        def forward(s, x):
+            y = torch.relu(s.norm1(s.conv1(x)))
+            return torch.relu(s.norm2(s.conv2(y)) + s.downsample(x))
+
+    class Wrap(nn.Module):  # doar pentru numele cheilor („.refine”)
+        def __init__(s, m):
+            super().__init__()
+            s.refine = m
+
+        def forward(s, x):
+            return s.refine(x)
+
+    blk = (lambda i, o: Wrap(Block(i, o))) if light else Block
+
+    class Up(Wrap):  # mărire ×2, apoi bloc
+        def forward(s, x):
+            return s.refine(F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False))
+
+    class Backbone(nn.Module):
+        def __init__(s):
+            super().__init__()
+            s.encoder = timm.create_model(name, pretrained=False, features_only=True, out_indices=[-1])
+            c, red = s.encoder.feature_info.channels()[-1], s.encoder.feature_info.reduction()[-1]
+            ups = {red // 2: 1, red // 4: 2}[cfg["block_size"]]  # stride 32 -> blocul modelului (16 sau 8)
+            s.refiner = Up(blk(c, 960)) if ups == 1 else nn.Sequential(Up(blk(c, 960)), Up(blk(960, 960)))
+            s.decoder = nn.Sequential(blk(960, 480), blk(480, 240))
+
+        def forward(s, x):
+            return s.decoder(s.refiner(s.encoder(x)[0]))
+
+    class Net(nn.Module):
+        def __init__(s):
+            super().__init__()
+            nb = len(cfg["bins"])
+            s.backbone = Backbone()
+            s.bin_head, s.pi_head = nn.Conv2d(240, nb - 1, 1), nn.Conv2d(240, 2, 1)
+            s.register_buffer("bin_centers", torch.tensor(cfg["bin_centers"], dtype=torch.float32).view(1, -1, 1, 1))
+
+        def forward(s, x):  # -> (B, H/16, W/16) persoane pe bloc
+            f = s.backbone(x)
+            lam = (s.bin_head(f).softmax(1) * s.bin_centers[:, 1:]).sum(1)
+            return s.pi_head(f).softmax(1)[:, 1] * lam
+
+    return Net()
+
+
+class ZipCounter:
+    """Același contract ca Counter: count(bgr) -> (număr, hartă (H/16, W/16) cu persoane/bloc)."""
+
+    def __init__(self, variant=ZIP_DEFAULT):
+        import torch
+        from huggingface_hub import hf_hub_download
+        self.torch, self.variant = torch, variant
+        self.dev = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        repo, rev, fn = zip_file(variant)
+        try:
+            path = hf_hub_download(repo, fn, revision=rev, cache_dir=CACHE, local_files_only=True)
+        except Exception:  # încă nedescărcat (vezi scripts/get_crowd_models.py)
+            path = hf_hub_download(repo, fn, revision=rev, cache_dir=CACHE)
+        info = torch.load(path, map_location="cpu", weights_only=True)  # fără cod din fișier
+        cfg = info["config"]
+        self.min_side = max(448, int(cfg.get("input_size") or 448))  # ca în demo-ul autorului
+        net = _build_zip(cfg)
+        net.load_state_dict(info["weights"])
+        self.net = net.to(self.dev).eval()
+        self.lock = threading.Lock()
+        self.mean = torch.tensor(MEAN, device=self.dev).view(1, 3, 1, 1)
+        self.std = torch.tensor(STD, device=self.dev).view(1, 3, 1, 1)
+        self.count(np.zeros((480, 640, 3), np.uint8))  # încălzire
+
+    def count(self, bgr, max_w=1280):
+        import cv2
+        torch = self.torch
+        h, w = bgr.shape[:2]
+        r = min(1.0, max_w / w) if w > max_w else max(1.0, self.min_side / min(h, w))
+        nw, nh = max(32, int(round(w * r / 32)) * 32), max(32, int(round(h * r / 32)) * 32)
+        if (nw, nh) != (w, h):
+            bgr = cv2.resize(bgr, (nw, nh), interpolation=cv2.INTER_AREA if r < 1 else cv2.INTER_CUBIC)
+        with self.lock, torch.inference_mode():
+            x = torch.from_numpy(np.ascontiguousarray(bgr[..., ::-1])).to(self.dev).permute(2, 0, 1)[None].float() / 255
+            dm = self.net((x - self.mean) / self.std)[0].float().cpu().numpy()
+        return float(dm.sum()), dm
+
+
+FUSE_A, FUSE_B = 1.0, 5.0  # reglate în eval/count_eval.py (validare încrucișată pe SHA, SHB, sală, COCO)
+SMOOTH_K = 3  # numărători la 3–4 s: mediana pe ~10 s
+MODEL = "ebc"  # modelul de densitate implicit (vezi _get)
+
+
+def fuse(dm, boxes, W=None, H=None, a=FUSE_A, b=FUSE_B):
+    """Numărul de oameni din cadru, din harta de densitate dm (sau totalul ei) și casetele YOLO.
+
+    Modelele de densitate sunt antrenate pe mulțimi văzute de departe: pe oameni de aproape și pe fundalul
+    unei camere (cearceafuri, umbre) „văd” capete în plus, iar YOLO nu vede capetele mici dintr-o mulțime.
+    Dacă harta nu numără mult peste YOLO (≤ a·YOLO + b), cadrul e „de aproape” și numără YOLO; altfel e
+    mulțime și numără harta (dar niciodată sub YOLO). W, H: păstrate pentru apelurile vechi."""
+    n_y, n_d = float(len(boxes)), float(np.sum(dm))
+    if n_y and n_d <= a * n_y + b:
+        return n_y
+    return max(n_d, n_y)
+
+
+class Smoother:
+    """Netezirea numărătorii în timp: mediana ultimelor k valori (un cadru ciudat nu sare afișajul),
+    opțional urmată de o medie exponențială."""
+
+    def __init__(self, k=SMOOTH_K, ema=None):
+        self.k, self.ema, self.h, self.v = k, ema, [], None
+
+    def reset(self):
+        self.h, self.v = [], None
+
+    def __call__(self, n):
+        self.h = (self.h + [float(n)])[-self.k:]
+        m = float(np.median(self.h))
+        self.v = m if self.ema is None or self.v is None else self.ema * m + (1 - self.ema) * self.v
+        return self.v
+
+
+_counter = None
 _failed = False
 _load_lock = threading.Lock()  # camerele live pornesc numărarea mai târziu: modelul se încarcă o singură dată
 
 
 def _get():
+    """Modelul de densitate: MODEL (sau variabila de mediu CROWD_MODEL), apoi CLIP-EBC; dacă nu merge niciunul,
+    camerele rămân cu numărătoarea YOLO."""
     global _counter, _failed
     with _load_lock:
         if _counter is None and not _failed:
-            try:
-                t0 = time.time()
-                _counter = Counter()
-                print(f"crowd: CLIP-EBC ViT-B/16 pe {_counter.dev} ({time.time() - t0:.0f}s)")
-            except Exception as e:  # lipsă pachet, fără greutăți, memorie
-                _failed = True
-                print(f"crowd: dezactivat ({type(e).__name__}: {str(e)[:120]})")
+            want = os.environ.get("CROWD_MODEL", MODEL)
+            for m in dict.fromkeys([want, "ebc"]):
+                try:
+                    t0 = time.time()
+                    _counter = Counter() if m == "ebc" else ZipCounter(m)
+                    print(f"crowd: {m} pe {_counter.dev} ({time.time() - t0:.0f}s)")
+                    break
+                except Exception as e:  # lipsă pachet (timm), fără greutăți, memorie
+                    print(f"crowd: {m} indisponibil ({type(e).__name__}: {str(e)[:120]})")
+            _failed = _counter is None
+            if _failed:
+                print("crowd: dezactivat, rămâne numărătoarea YOLO")
     return _counter
 
 
@@ -180,14 +358,21 @@ def _loop(cam, hz):
     c = _get()
     if c is None:
         return
+    sm, scene = Smoother(), None
     while cam.running:
         t0 = time.time()
         fr = getattr(cam, "last_frame", None)
         # în pauză sau fără semnal cadrul e vechi: nu-l mai numărăm
         if fr is not None and cam.status == "live" and not getattr(cam, "paused", False):
             try:
+                boxes = list(getattr(cam, "last_xyxy", None) or [])  # casetele YOLO ale ultimului cadru analizat
                 n, dm = c.count(fr)
-                cam.crowd_count, cam.crowd_map = int(round(n)), dm
+                key = (getattr(cam, "gen", 0), getattr(cam, "loop_n", 0), getattr(cam, "gap_n", 0))
+                if key != scene:  # tăietură, clip reluat sau semnal revenit: istoricul nu mai contează
+                    sm.reset()
+                    scene = key
+                n = fuse(dm, boxes)
+                cam.crowd_count, cam.crowd_map = int(round(sm(n))), dm
             except Exception as e:
                 print(f"crowd: eroare ({type(e).__name__}: {str(e)[:120]})")
                 return
